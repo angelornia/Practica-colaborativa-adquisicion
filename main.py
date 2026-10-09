@@ -30,7 +30,7 @@ for archivo, separador in archivos:
 
     print("\nColumnas:")
     print(df.columns)
-    
+
 
     print("\nInformación:")
     df.info()
@@ -43,3 +43,26 @@ for archivo, separador in archivos:
 
     print("\nNúmero de filas duplicadas:")
     print(df.duplicated().sum())
+
+
+# Apartado 2
+# Creación de las variables de tipo dataframe
+
+partidos = datasets["matches_mundial2026.csv"].copy()
+
+eventos = datasets["2026match_register.csv"].copy()
+
+jugadores = datasets["2026player_stats.csv"].copy()
+
+
+print("\nPARTIDOS:")
+print(partidos.head())
+print(partidos.shape)
+
+print("\nEVENTOS:")
+print(eventos.head())
+print(eventos.shape)
+
+print("\nJUGADORES:")
+print(jugadores.head())
+print(jugadores.shape)
