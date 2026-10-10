@@ -1,5 +1,7 @@
 
 import pandas as pd
+import seaborn as sns
+import matplotlib.pyplot as plt
 
 
 #Empezamos por el Apartado 1. 
@@ -55,18 +57,9 @@ eventos = datasets["2026match_register.csv"].copy()
 jugadores = datasets["2026player_stats.csv"].copy()
 
 
-
-
-
-
-
-
 #Apartado 3
 #La dificultad de este apartado se basa en que las variables no proceden de un único dataframe si no que son un "merge" de varios
 #Debido a esto deberemos hacer varias variables auxiliares para poder crear las variables
-
-
-
 
 # Las variables auxiliares
 selecciones = datasets["2026nationalteams.csv"]
@@ -149,3 +142,143 @@ jugadores[["seleccion_nacional", "club_jugador", "posicion"]] = jugadores[["sele
 columnas_enteras = [ "partidos_seleccion", "partidos_jugados", "minutos_jugados", "goles", "asistencias", "tiros", "tarjetas_amarillas", "tarjetas_rojas", "paradas", "goles_concedidos" ]
 jugadores[columnas_enteras] = jugadores[columnas_enteras].astype("Int64")
 jugadores[["valor_mercado", "calificacion_media"]] = jugadores[["valor_mercado", "calificacion_media"]].astype("float64")
+
+
+
+# Apartado 4.
+#LLegamos quizás a la parte más subjetiva del trabajo hasta ahora. De momento solo nos habiamos dedicado a hacer cosas ciertamente macanicas
+#,sin embargo ahora empezamos con la limpieza de datos, esto nos requiere tener un conocimiento previo de los datos para poder decidir como 
+#limpiarlos ya que dependiendo del dato los nulos, repetidos, etc se deben tratar de forma diferente.
+
+
+# Grafico 1: Distribución del valor de mercado
+#Este grafico nos ayuda a identificar si hay un conjunto de valores sospechosos
+
+
+plt.figure(figsize=(9, 5))
+
+sns.histplot(data=jugadores.reset_index(drop=True),x="valor_mercado",bins=30)
+
+plt.title("Distribución del valor de mercado")
+plt.xlabel("Valor de mercado (millones de euros)")
+plt.ylabel("Número de jugadores")
+
+plt.show()
+
+
+# Grafico 2: Distribución de las calificaciones
+
+plt.figure(figsize=(7, 5))
+
+sns.boxplot(data=jugadores.reset_index(drop=True),y="calificacion_media")
+
+plt.title("Distribución de las calificaciones")
+plt.ylabel("Calificación media")
+
+plt.show()
+
+
+
+#Gráfico de valores nulos por columna
+
+nulos = pd.concat([partidos.isna().sum().rename("partidos"),eventos.isna().sum().rename("eventos"),jugadores.isna().sum().rename("jugadores")], axis=1)
+
+# Convertir la tabla a un formato adecuado
+nulos = nulos.stack().reset_index()
+nulos.columns = ["columna", "dataframe", "nulos"]
+
+# Mostrar únicamente las columnas con nulos
+nulos = nulos[nulos["nulos"] > 0].copy()
+
+# Nombre para identificar cada columna y DataFrame
+nulos["variable"] = nulos["dataframe"] + " - " + nulos["columna"]
+
+plt.figure(figsize=(11, 7))
+
+sns.barplot(data=nulos,x="nulos",y="variable")
+
+plt.title("Valores nulos por columna")
+plt.xlabel("Número de valores nulos")
+plt.ylabel("Columna")
+
+plt.tight_layout()
+plt.show()
+print("En este gráfico podemos observar que los valores nulos son muy abundates en goles en paradas y goles concedidos pero esto no es alarmante ya que pertenece a los porteros y es normal que los jugadores de campo no tengan ese tipo de estadisticas")
+print("Tampoco es alarmante el hecho de que haya jugadores sin media que no hayan jugado ya que estos no tienen una media evaluable")
+print("Los demás datos con valores nulos si que seran estudiados en los siguientes apartados")
+
+#ANALISIS PREVIO DE LOS DATOS
+for nombre, df in [("partidos", partidos),("eventos", eventos),("jugadores", jugadores)]:
+    print("\nDATAFRAME:", nombre)
+
+    print("\nDimensiones:")
+    print(df.shape)
+
+    print("\nValores nulos:")
+    print(df.isna().sum())
+
+    print("\nDuplicados exactos:")
+    print(df.reset_index().duplicated().sum())
+
+    print("\nÍndices repetidos:")
+    print(df.index.duplicated().sum())
+
+    print("\nEstadísticas:")
+    print(df.describe(include="all"))
+
+#DUPLICADOS
+# Normalmente cuando tenemos duplicados perfectos, donde incluso el mismo índice es igual los eliminariamos. Sin embargo, si analizamos estos datasets,
+#podemos observar que a solo una de las tres variables se le pueden quitar los duplicados perfectos, y esa es partidos, ya que es imposible que haya dos iguales pues los identificadores de partidos son únicos.
+#Por otro lado, en ninguna de las otras dos se puede afirmar con total cereteza que dos mismos registros son imposibles, ya que si bien es muy improbable que dos jugadores tengan los mismos datos o que haya dos eventos identicos, no es imposible.
+
+# Por ello, aquí solo eliminaremos los duplicados de partidos. Además si vemos en analisis previo no existen dos jugadores identicos.
+duplicados_partidos = partidos.reset_index().drop_duplicates().set_index("index_partido")
+
+
+# NORMALIZACION DE LAS CATEGORIAS
+
+#Evitamos que un mismo pais esten escritos de diferente manera
+partidos["pais_partido"] = (partidos["pais_partido"].str.strip().str.upper())
+
+# Eliminamos cualquier posible espacio innecesario
+partidos["ronda"] = partidos["ronda"].str.strip()
+
+# Considereamos tambien que podemos eliminar los eventos que no tienen ciertos datos que, sin ella, la fila es inservible.
+eventos = eventos.dropna(subset=["index_partido", "nombre_jugador", "tipo_evento"])
+
+# Reemplazamos los nulos con 0 en penaltis
+partidos["penalty_local"] = (partidos["penalty_local"].fillna(0).astype("Int64"))
+
+partidos["penalty_visitante"] = (partidos["penalty_visitante"].fillna(0).astype("Int64"))
+
+
+#Si vemos un jugador que no ha jugado podemos poner todas sus estadisticas nulas como 0
+sin_jugar = jugadores["partidos_jugados"] == 0
+columnas_recuento = ["goles","asistencias","tiros","tarjetas_amarillas","tarjetas_rojas"]
+
+jugadores.loc[sin_jugar, columnas_recuento] = (jugadores.loc[sin_jugar, columnas_recuento].fillna(0))
+#Aquí podemos observar si hay algún jugador sin valor de mercado
+jugador_sin_valor=jugadores.loc[(jugadores["valor_mercado"]==0),["valor_mercado","seleccion_nacional"]]
+# Nos metemos ahora en anomalias. Si vemos que jugadores tienen más tiros que goles o califiaciones sin jugar lo marcamos como anomalo.
+anomalias_tiros = jugadores[jugadores["goles"] > jugadores["tiros"]]
+
+print("\nJugadores con más goles que tiros:")
+print(anomalias_tiros[["goles", "tiros"]])
+
+# Calificaciones de cero en jugadores que sí participaron
+anomalias_calificaciones = jugadores[(jugadores["minutos_jugados"] > 0) &(jugadores["calificacion_media"] == 0)]
+jugadores_extraños= jugadores[(jugadores["partidos_jugados"] > 0) & (jugadores["calificacion_media"].isna())]
+print("\nCalificaciones sospechosas:")
+print(anomalias_calificaciones[["minutos_jugados", "calificacion_media"]])
+print(jugadores_extraños[["minutos_jugados","calificacion_media"]])
+print("Aquí podemos observar dos grados de sospechosidad. Una comprensible como que jugadores con pocos minutos tengas media cero y otra incompreesible como que jugadores con muchos minutos tengan media nula")
+#Desde nuestro punto de vista no tenemos suficiente información como para tratar este tipo de anomalias, por ello simplemente las dejamos indicadas
+print("\nDimensiones después de la limpieza:")
+print("Partidos:", partidos.shape)
+print("Eventos:", eventos.shape)
+print("Jugadores:", jugadores.shape)
+
+print("\nNulos restantes en jugadores:")
+print(jugadores.isna().sum())
+print("\n Jugador sin valor de mercado")
+print(jugador_sin_valor)
