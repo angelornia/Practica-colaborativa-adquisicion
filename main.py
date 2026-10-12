@@ -385,3 +385,99 @@ print("\nRegistros de eventos tras excluir anomalías:", eventos.shape[0])
 print("Eventos sin minuto (se imputarán en el apartado 7):", eventos["minuto_evento"].isna().sum())
 print("\nTipos de evento tras la limpieza:")
 print(eventos["tipo_evento"].value_counts())
+
+# Apartado 6.
+# Homogeneización de la columna fecha_partido con expresiones regulares.
+# La fecha aparece en muchos formatos distintos. Para cada registro identificamos qué patrón cumple
+# (re.fullmatch valida la cadena entera) y con los grupos de captura reconstruimos día, mes y año.
+
+print("\n====================================")
+print("APARTADO 6: FECHAS DE LOS PARTIDOS")
+print("====================================")
+
+print("\nFormatos distintos encontrados en fecha_partido:")
+print(partidos["fecha_partido"].unique())
+
+# Diccionario de patrones
+patrones_fecha = {
+    "dd/mm/aaaa o mm/dd/aaaa": r"(\d{2})/(\d{2})/(\d{4})",          # 11/06/2026 o 06/12/2026
+    "mm-dd-aaaa": r"(\d{2})-(\d{2})-(\d{4})",                         # 06-15-2026
+    "dd.mm.aaaa": r"(\d{2})\.(\d{2})\.(\d{4})",                       # 14.06.2026
+    "aaaa-mm-ddThh:mm:ssZ": r"(\d{4})-(\d{2})-(\d{2})T[\d:]+Z",       # 2026-06-13T19:00:00Z
+    "aaaammdd": r"(\d{4})(\d{2})(\d{2})",                             # 20260614
+    "dd-mes-aa": r"(\d{2})-([a-zA-Z]{3})-(\d{2})",                    # 13-jun-26
+    "dd Month aaaa": r"(\d{1,2}) ([a-zA-Z]+) (\d{4})",                # 12 June 2026
+    "Month dd, aaaa": r"([a-zA-Z]+) (\d{1,2}), (\d{4})",              # June 13, 2026
+    "Mes dd aaaa": r"([a-zA-Z]{3}) (\d{1,2}) (\d{4})",                # Jun 14 2026
+    "dd de mes de aaaa": r"(\d{1,2}) de ([a-zA-Z]+) de (\d{4})"       # 14 de junio de 2026
+}
+
+# Las tres primeras letras del mes (en inglés o en español) identifican el número de mes
+meses = {
+    "jan": "01", "ene": "01", "feb": "02", "mar": "03", "apr": "04", "abr": "04",
+    "may": "05", "jun": "06", "jul": "07", "aug": "08", "ago": "08", "sep": "09",
+    "oct": "10", "nov": "11", "dec": "12", "dic": "12"
+}
+
+
+def identificar_patron(fecha):
+    # Devuelve el nombre del primer patrón que describe la cadena completa
+    for nombre, patron in patrones_fecha.items():
+        if re.fullmatch(patron, fecha):
+            return nombre
+    return "desconocido"
+
+
+def reconstruir_fecha(fecha):
+    # Devuelve la fecha como texto dd/mm/aaaa a partir de los grupos de captura del patrón
+    nombre = identificar_patron(fecha)
+    if nombre == "desconocido":
+        return pd.NA
+
+    m = re.fullmatch(patrones_fecha[nombre], fecha)
+
+    if nombre == "dd/mm/aaaa o mm/dd/aaaa":
+        # El Mundial se jugó en junio (06) y julio (07). Si el segundo número es 06 o 07 es el mes
+        # (dd/mm/aaaa); si no lo es, el mes va primero (mm/dd/aaaa), como en 06/12/2026 o 07/04/2026.
+        if m.group(2) in ["06", "07"]:
+            dia, mes, anio = m.group(1), m.group(2), m.group(3)
+        else:
+            dia, mes, anio = m.group(2), m.group(1), m.group(3)
+    elif nombre == "mm-dd-aaaa":
+        mes, dia, anio = m.group(1), m.group(2), m.group(3)
+    elif nombre == "dd.mm.aaaa":
+        dia, mes, anio = m.group(1), m.group(2), m.group(3)
+    elif nombre in ["aaaa-mm-ddThh:mm:ssZ", "aaaammdd"]:
+        anio, mes, dia = m.group(1), m.group(2), m.group(3)
+    elif nombre == "dd-mes-aa":
+        dia, mes, anio = m.group(1), meses[m.group(2).lower()[:3]], "20" + m.group(3)
+    elif nombre in ["dd Month aaaa", "dd de mes de aaaa"]:
+        dia, mes, anio = m.group(1), meses[m.group(2).lower()[:3]], m.group(3)
+    else:
+        # "Month dd, aaaa" y "Mes dd aaaa": primero el mes y después el día
+        mes, dia, anio = meses[m.group(1).lower()[:3]], m.group(2), m.group(3)
+
+    # Día con dos cifras (3 -> 03)
+    if len(dia) == 1:
+        dia = "0" + dia
+
+    return dia + "/" + mes + "/" + anio
+
+
+fechas_texto = partidos["fecha_partido"].str.strip()
+
+# Patrón identificado en cada registro
+patron_fecha = fechas_texto.apply(identificar_patron)
+print("\nPatrón identificado por registro:")
+print(patron_fecha.value_counts())
+
+# Reconstrucción y conversión al tipo fecha
+partidos["fecha_partido"] = pd.to_datetime(fechas_texto.apply(reconstruir_fecha), format="%d/%m/%Y")
+
+# Comprobaciones: no debe quedar ninguna fecha sin reconstruir y todas deben estar dentro del Mundial
+# (del 11 de junio al 19 de julio de 2026)
+print("\nFechas sin reconstruir:", partidos["fecha_partido"].isna().sum())
+fuera_mundial = ~partidos["fecha_partido"].between("2026-06-11", "2026-07-19")
+print("Fechas fuera del periodo del Mundial:", fuera_mundial.sum())
+print("\nFecha más temprana y más tardía por ronda:")
+print(partidos.groupby("ronda").agg(primera=("fecha_partido", "min"), ultima=("fecha_partido", "max")).sort_values("primera"))
