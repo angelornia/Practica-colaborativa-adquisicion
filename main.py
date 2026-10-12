@@ -2,7 +2,7 @@
 import pandas as pd
 import seaborn as sns
 import matplotlib.pyplot as plt
-
+import re
 
 #Empezamos por el Apartado 1. 
 #Como es solicitado en el PDF con las instrucciones del proyecto haremos un análisis general de todos los ficheros csv
@@ -282,3 +282,106 @@ print("\nNulos restantes en jugadores:")
 print(jugadores.isna().sum())
 print("\n Jugador sin valor de mercado")
 print(jugador_sin_valor)
+
+
+# Apartado 5.
+# Identificación y exclusión de valores anómalos en el DataFrame eventos.
+# Seguimos el flujo visto en clase: primero perfilar los datos, después definir reglas de dominio
+# y de coherencia, y por último decidir qué registros se excluyen.
+
+print("\n====================================")
+print("APARTADO 5: ANOMALÍAS EN EVENTOS")
+print("====================================")
+
+print("\nRegistros de eventos antes de excluir anomalías:", eventos.shape[0])
+
+# 5.1 Perfilado: qué tipos de evento y qué minutos aparecen
+print("\nTipos de evento presentes:")
+print(eventos["tipo_evento"].value_counts(dropna=False))
+
+print("\nEstadísticas de minuto_evento:")
+print(eventos["minuto_evento"].describe())
+
+# Vemos que la revisión del VAR aparece con dos etiquetas distintas ("VAR Review" y "Review VAR").
+# Es el mismo tipo de evento escrito de dos formas, así que lo unificamos (primero formato, luego significado).
+eventos["tipo_evento"] = eventos["tipo_evento"].str.strip()
+eventos["tipo_evento"] = eventos["tipo_evento"].replace("Review VAR", "VAR Review")
+
+# Para aplicar las reglas necesitamos saber si cada partido tuvo prórroga y tanda de penaltis.
+# La prórroga ya está en partidos; la tanda de penaltis la sacamos de result_type del dataset original.
+info_partidos = datasets["matches_mundial2026.csv"][["match_id", "result_type"]].drop_duplicates(subset="match_id")
+info_partidos = info_partidos.rename(columns={"match_id": "index_partido"})
+
+prorroga_partido = partidos.reset_index()[["index_partido", "prorroga"]].drop_duplicates(subset="index_partido")
+info_partidos = info_partidos.merge(prorroga_partido, on="index_partido", how="left")
+
+# Añadimos esta información a cada evento SIN modificar el DataFrame eventos
+eventos_aux = eventos.reset_index().merge(info_partidos, on="index_partido", how="left")
+eventos_aux = eventos_aux.set_index("index_evento")
+
+# 5.2 Reglas de dominio y de coherencia
+# Catálogo de tipos de evento permitidos
+tipos_validos = ["Goal", "Assist", "Yellow Card", "Red Card", "Penalty Shootout Goal", "Penalty Shootout Miss", "VAR Review"]
+es_tanda = eventos_aux["tipo_evento"].isin(["Penalty Shootout Goal", "Penalty Shootout Miss"])
+tiene_minuto = eventos_aux["minuto_evento"].notna()
+
+# Regla 1: el tipo de evento debe pertenecer al catálogo
+regla_tipo = ~eventos_aux["tipo_evento"].isin(tipos_validos)
+
+# Regla 2: un minuto de juego no puede ser negativo ni cero 
+regla_minuto_negativo = tiene_minuto & (eventos_aux["minuto_evento"] < 1)
+
+# Regla 3: el partido dura como máximo 120 minutos. En el dataset la tanda de
+# penaltis se registra con el minuto 121 por convención, así que solo se admite 121 en eventos de tanda.
+regla_minuto_alto = tiene_minuto & ~es_tanda & (eventos_aux["minuto_evento"] > 120)
+regla_minuto_tanda = tiene_minuto & es_tanda & (eventos_aux["minuto_evento"] != 121)
+
+# Regla 4: si el partido no tuvo prórroga, el evento no puede pasar del 90 más el descuento.
+# Tomamos 10 minutos como descuento máximo razonable (90 + 10 = 100).
+regla_sin_prorroga = tiene_minuto & (eventos_aux["prorroga"] == "NO") & (eventos_aux["minuto_evento"] > 100)
+
+# Regla 5: solo puede haber eventos de tanda de penaltis en partidos que se decidieron por penaltis
+regla_tanda_sin_penaltis = es_tanda & (eventos_aux["result_type"] != "Penalties")
+
+reglas = {
+    "tipo fuera del catálogo": regla_tipo,
+    "minuto negativo o cero": regla_minuto_negativo,
+    "minuto mayor que 120": regla_minuto_alto,
+    "tanda de penaltis con minuto distinto de 121": regla_minuto_tanda,
+    "minuto > 100 en partido sin prórroga": regla_sin_prorroga,
+    "tanda de penaltis en partido sin penaltis": regla_tanda_sin_penaltis
+}
+
+print("\nRegistros que incumplen cada regla:")
+for nombre, incumple in reglas.items():
+    print(nombre, ":", incumple.sum())
+
+anomalo = regla_tipo | regla_minuto_negativo | regla_minuto_alto | regla_minuto_tanda | regla_sin_prorroga | regla_tanda_sin_penaltis
+
+# Guardamos aparte los eventos anómalos para poder revisarlos (registro de lo excluido)
+eventos_anomalos = eventos_aux[anomalo]
+print("\nEventos anómalos que se excluyen:")
+print(eventos_anomalos[["minuto_evento", "index_partido", "tipo_evento", "prorroga", "result_type"]])
+
+# Usamos .values porque eventos y eventos_aux tienen las mismas filas en el mismo orden
+eventos = eventos[~anomalo.values]
+
+# Regla 6: el identificador de evento es único, así que un index_evento repetido es una carga duplicada.
+# Tras quitar los minutos imposibles, las repeticiones que quedan son copias exactas del mismo evento.
+print("\nÍndices de evento repetidos tras excluir anomalías:", eventos.index.duplicated().sum())
+print("De ellos, duplicados exactos:", eventos.reset_index().duplicated().sum())
+eventos = eventos[~eventos.index.duplicated(keep="first")]
+
+# Comprobación informativa: asistencias sin gol del mismo equipo en el mismo minuto.
+# En la mayoría de casos el gol asociado tiene el minuto vacío, por eso no se pueden descartar.
+goles_ev = eventos[eventos["tipo_evento"] == "Goal"][["index_partido", "minuto_evento", "seleccion_evento"]].drop_duplicates()
+goles_ev["hay_gol"] = "SI"
+asistencias_ev = eventos[eventos["tipo_evento"] == "Assist"].reset_index()
+asistencias_ev = asistencias_ev.merge(goles_ev, on=["index_partido", "minuto_evento", "seleccion_evento"], how="left")
+print("\nAsistencias sin gol asociado en el mismo minuto (solo se señalan):")
+print(asistencias_ev[asistencias_ev["hay_gol"].isna()][["index_evento", "index_partido", "minuto_evento", "seleccion_evento"]])
+
+print("\nRegistros de eventos tras excluir anomalías:", eventos.shape[0])
+print("Eventos sin minuto (se imputarán en el apartado 7):", eventos["minuto_evento"].isna().sum())
+print("\nTipos de evento tras la limpieza:")
+print(eventos["tipo_evento"].value_counts())
