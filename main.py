@@ -481,3 +481,96 @@ fuera_mundial = ~partidos["fecha_partido"].between("2026-06-11", "2026-07-19")
 print("Fechas fuera del periodo del Mundial:", fuera_mundial.sum())
 print("\nFecha más temprana y más tardía por ronda:")
 print(partidos.groupby("ronda").agg(primera=("fecha_partido", "min"), ultima=("fecha_partido", "max")).sort_values("primera"))
+
+# Apartado 7.
+# Imputación de los datos faltantes con las técnicas indicadas en el enunciado.
+
+print("\n====================================")
+print("APARTADO 7: IMPUTACIÓN DE DATOS")
+print("====================================")
+
+# 7.1 valor_mercado: Imputación por la Media de los jugadores de la misma Selección.
+# En el apartado 4 se detectó un jugador con valor de mercado 0. Un jugador de un Mundial no vale 0 €,
+# así que lo tratamos como un centinela (codifica "sin dato") y lo pasamos a nulo antes de imputar.
+jugadores.loc[jugadores["valor_mercado"] == 0, "valor_mercado"] = pd.NA
+print("\nNulos en valor_mercado antes de imputar:", jugadores["valor_mercado"].isna().sum())
+
+# Media del valor de mercado de cada selección
+media_valor_seleccion = jugadores.groupby("seleccion_nacional")["valor_mercado"].mean()
+
+# Asignamos a cada jugador la media de su selección y rellenamos solo los nulos
+valor_imputado = jugadores["seleccion_nacional"].map(media_valor_seleccion)
+jugadores["valor_mercado"] = jugadores["valor_mercado"].fillna(valor_imputado).round(2)
+print("Nulos en valor_mercado después de imputar:", jugadores["valor_mercado"].isna().sum())
+
+
+# 7.2 calificacion_media: Imputación por Regresión.
+# Las calificaciones 0 corresponden a jugadores que solo jugaron 1 o 2 minutos: es otro centinela
+# ("sin calificación"), no una nota real, así que también se tratan como nulos.
+# Solo se imputan los jugadores que han jugado algún partido: un jugador sin minutos no tiene una
+# calificación evaluable (criterio ya adoptado en el apartado 4), por lo que su nulo se conserva.
+jugadores.loc[jugadores["calificacion_media"] == 0, "calificacion_media"] = pd.NA
+
+es_portero = jugadores["posicion"] == "GK"
+ha_jugado = jugadores["partidos_jugados"] > 0
+sin_nota = jugadores["calificacion_media"].isna()
+
+print("\nNulos en calificacion_media antes de imputar:", sin_nota.sum())
+print("De ellos, jugadores que han jugado (se imputan):", (sin_nota & ha_jugado).sum())
+
+# Variable auxiliar con las estadísticas en tipo decimal para poder calcular correlaciones
+stats = jugadores[["goles", "asistencias", "tarjetas_amarillas", "tarjetas_rojas", "paradas", "goles_concedidos", "calificacion_media"]].astype("float64")
+# Variable derivada: participaciones de gol (goles + asistencias)
+stats["goles_mas_asistencias"] = stats["goles"] + stats["asistencias"]
+
+# Correlación de cada estadística con la calificación, separando porteros y jugadores de campo
+print("\nCorrelación con la calificación (jugadores de campo):")
+print(stats[~es_portero][["goles", "asistencias", "goles_mas_asistencias", "tarjetas_amarillas", "tarjetas_rojas", "calificacion_media"]].corr()["calificacion_media"])
+print("\nCorrelación con la calificación (porteros):")
+print(stats[es_portero][["paradas", "goles_concedidos", "tarjetas_amarillas", "tarjetas_rojas", "calificacion_media"]].corr()["calificacion_media"])
+
+# Elegimos para cada grupo la variable con mayor correlación:
+#  - Jugadores de campo: goles + asistencias (r ≈ 0.53, mayor que goles o asistencias por separado).
+#    Las tarjetas apenas tienen correlación, por lo que no aportan a la regresión.
+#  - Porteros: paradas (r ≈ 0.49). Goles concedidos y tarjetas tienen una correlación muy baja.
+grupos = [
+    ("jugadores de campo", ~es_portero, "goles_mas_asistencias"),
+    ("porteros", es_portero, "paradas")
+]
+
+for nombre, mascara, variable in grupos:
+    # Datos conocidos del grupo con los que se ajusta la recta
+    conocidos = stats[mascara & ~sin_nota]
+
+    # Regresión lineal simple: calificacion = ordenada + pendiente * variable
+    pendiente = conocidos[variable].cov(conocidos["calificacion_media"]) / conocidos[variable].var()
+    ordenada = conocidos["calificacion_media"].mean() - pendiente * conocidos[variable].mean()
+    print("\nRecta de regresión", nombre, ": calificacion =", round(ordenada, 3), "+", round(pendiente, 3), "*", variable)
+
+    # Imputamos solo los jugadores del grupo que han jugado y no tienen nota
+    a_imputar = mascara & ha_jugado & sin_nota
+    prediccion = (ordenada + pendiente * stats.loc[a_imputar, variable]).round(2)
+    jugadores.loc[a_imputar, "calificacion_media"] = prediccion
+    print("Jugadores imputados:", a_imputar.sum())
+
+print("\nNulos en calificacion_media después de imputar (jugadores sin minutos):", jugadores["calificacion_media"].isna().sum())
+print("Rango de calificaciones:", jugadores["calificacion_media"].min(), "-", jugadores["calificacion_media"].max())
+
+
+# 7.3 minuto_evento: Imputación por Interpolación con los eventos previos y posteriores del mismo partido.
+# El index_evento sigue el orden en que ocurrieron los eventos, así que ordenamos por él.
+# Usamos la interpolación local más simple vista en clase: la media del valor anterior y el siguiente.
+# Agrupando por partido, el anterior y el siguiente siempre son del mismo partido.
+eventos = eventos.sort_index()
+print("\nNulos en minuto_evento antes de imputar:", eventos["minuto_evento"].isna().sum())
+
+minuto_anterior = eventos.groupby("index_partido")["minuto_evento"].ffill()
+minuto_siguiente = eventos.groupby("index_partido")["minuto_evento"].bfill()
+minuto_interpolado = (minuto_anterior + minuto_siguiente) / 2
+
+# Si el evento sin minuto es el primero o el último con dato de su partido, no hay valor a los dos lados
+# para interpolar; en ese caso tomamos el único evento cercano disponible del mismo partido.
+minuto_interpolado = minuto_interpolado.fillna(minuto_anterior).fillna(minuto_siguiente)
+
+eventos["minuto_evento"] = eventos["minuto_evento"].fillna(minuto_interpolado.round()).astype("Int64")
+print("Nulos en minuto_evento después de imputar:", eventos["minuto_evento"].isna().sum())
