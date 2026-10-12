@@ -574,3 +574,20 @@ minuto_interpolado = minuto_interpolado.fillna(minuto_anterior).fillna(minuto_si
 
 eventos["minuto_evento"] = eventos["minuto_evento"].fillna(minuto_interpolado.round()).astype("Int64")
 print("Nulos en minuto_evento después de imputar:", eventos["minuto_evento"].isna().sum())
+
+# Apartado 8.
+# Exportación de los tres DataFrames a Excel (con su índice: index_partido, index_evento, nombre_jugador).
+
+print("\n====================================")
+print("APARTADO 8: EXPORTACIÓN")
+print("====================================")
+
+for nombre, df in [("partidos", partidos), ("eventos", eventos), ("jugadores", jugadores)]:
+    print("\n", nombre, df.shape)
+    print(df.dtypes)
+
+partidos.to_excel("partidosWC26.xlsx")
+eventos.to_excel("eventosWC26.xlsx")
+jugadores.to_excel("jugadoresWC2026.xlsx")
+
+print("\nArchivos exportados: partidosWC26.xlsx, eventosWC26.xlsx y jugadoresWC2026.xlsx")
