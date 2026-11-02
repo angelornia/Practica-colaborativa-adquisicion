@@ -201,4 +201,52 @@ with tab_analisis1:
         fig_ej2b.update_layout(template="plotly_white", title="Comparación entre partes (media por partido)")
         st.plotly_chart(fig_ej2b, width="stretch", key="ej2_partes")
 
-    
+
+    # EJERCICIO 3. Eventos a favor y en contra de una selección (gráfico circular)
+
+    st.subheader("3. Eventos a favor y en contra de una selección")
+
+    seleccion_ej3 = st.selectbox("Selección", selecciones, key="ej3_seleccion")
+
+    # Todos los eventos de los partidos que jugó la selección (los suyos y los de sus rivales)
+    ev_ej3 = eventos_ext[
+        (eventos_ext["seleccion_local"] == seleccion_ej3) | (eventos_ext["seleccion_visitante"] == seleccion_ej3)
+    ].copy()
+
+    # Un evento es A FAVOR si beneficia a la selección:
+    #   - eventos positivos de la propia selección (gol, asistencia, penalti marcado en la tanda)
+    #   - eventos negativos del rival (tarjetas, revisiones VAR, penalti fallado en la tanda)
+    # y EN CONTRA en los casos contrarios (una amarilla propia o un gol del rival).
+    eventos_positivos = ["Gol", "Asistencia", "Penalti marcado (tanda)"]
+    es_propio = ev_ej3["seleccion_evento"] == seleccion_ej3
+    es_positivo = ev_ej3["tipo_es"].isin(eventos_positivos)
+
+    ev_ej3["sentido"] = "En contra"
+    ev_ej3.loc[(es_propio & es_positivo) | (~es_propio & ~es_positivo), "sentido"] = "A favor"
+    ev_ej3["categoria"] = ev_ej3["tipo_es"] + " " + ev_ej3["sentido"].str.lower()
+
+    if ev_ej3.empty:
+        st.info("No hay eventos registrados para esta selección.")
+    else:
+        resumen_ej3 = ev_ej3.groupby(["sentido", "categoria"], as_index=False).agg(
+            eventos=("index_evento", "count")
+        )
+        # Primero todas las porciones a favor y después las de en contra
+        resumen_ej3 = resumen_ej3.sort_values(["sentido", "eventos"], ascending=[True, False])
+
+        fig_ej3 = px.pie(
+            resumen_ej3, names="categoria", values="eventos", color="sentido",
+            color_discrete_map={"A favor": "#2a9d8f", "En contra": "#e63946"}, hole=0.4
+        )
+        # sort=False respeta el orden de la tabla; el borde blanco separa porciones del mismo color
+        fig_ej3.update_traces(sort=False, textinfo="label+value", marker_line_color="white",
+                              marker_line_width=2)
+        fig_ej3.update_layout(template="plotly_white", showlegend=False,
+                              title="Eventos de " + seleccion_ej3 + " en el Mundial (verde: a favor, rojo: en contra)")
+        st.plotly_chart(fig_ej3, width="stretch", key="ej3_circular")
+
+        n_partidos_ej3 = ev_ej3["index_partido"].nunique()
+        st.caption(seleccion_ej3 + " tiene eventos registrados en " + str(n_partidos_ej3) + " partidos. "
+                   "Las tarjetas y revisiones VAR del rival se cuentan a favor; las propias, en contra.")
+        st.dataframe(resumen_ej3.rename(columns={"sentido": "Sentido", "categoria": "Evento",
+                                                 "eventos": "Número"}), hide_index=True)
