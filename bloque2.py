@@ -250,3 +250,60 @@ with tab_analisis1:
                    "Las tarjetas y revisiones VAR del rival se cuentan a favor; las propias, en contra.")
         st.dataframe(resumen_ej3.rename(columns={"sentido": "Sentido", "categoria": "Evento",
                                                  "eventos": "Número"}), hide_index=True)
+
+
+# ANÁLISIS 2. RENDIMIENTO DE JUGADORES CLAVE
+
+with tab_analisis2:
+    st.header("Análisis 2. Rendimiento de jugadores clave")
+
+    
+    # EJERCICIO 4. Valor de mercado vs calificación media (gráfico de dispersión) 
+   
+    st.subheader("4. Valor de mercado frente a calificación media")
+
+    # Solo jugadores con al menos 180 minutos jugados (y con calificación)
+    base_ej4 = jugadores[(jugadores["minutos_jugados"] >= 180) & jugadores["calificacion_media"].notna()]
+    base_ej4 = base_ej4.reset_index()
+
+    col1_ej4, col2_ej4, col3_ej4 = st.columns(3)
+    filtro_sel_ej4 = col1_ej4.multiselect("Selección (vacío = todas)", selecciones, key="ej4_seleccion")
+    filtro_pj_ej4 = col2_ej4.slider(
+        "Partidos jugados", int(base_ej4["partidos_jugados"].min()), int(base_ej4["partidos_jugados"].max()),
+        (int(base_ej4["partidos_jugados"].min()), int(base_ej4["partidos_jugados"].max())), key="ej4_partidos"
+    )
+    filtro_pos_ej4 = col3_ej4.multiselect("Posición", orden_posiciones, default=orden_posiciones, key="ej4_posicion")
+
+    vista_ej4 = base_ej4[
+        base_ej4["partidos_jugados"].between(*filtro_pj_ej4) & base_ej4["posicion_es"].isin(filtro_pos_ej4)
+    ]
+    if filtro_sel_ej4:
+        vista_ej4 = vista_ej4[vista_ej4["seleccion_nacional"].isin(filtro_sel_ej4)]
+
+    if vista_ej4.empty:
+        st.info("No hay jugadores con estos filtros.")
+    else:
+        fig_ej4 = px.scatter(
+            vista_ej4, x="valor_mercado", y="calificacion_media", color="posicion_es",
+            category_orders={"posicion_es": orden_posiciones},
+            hover_name="nombre_jugador",
+            hover_data={"seleccion_nacional": True, "club_jugador": True, "partidos_jugados": True,
+                        "minutos_jugados": True, "goles": True, "valor_mercado": ":.1f"},
+            labels={"valor_mercado": "Valor de mercado (M€)", "calificacion_media": "Calificación media",
+                    "posicion_es": "Posición", "seleccion_nacional": "Selección", "club_jugador": "Club",
+                    "partidos_jugados": "Partidos", "minutos_jugados": "Minutos", "goles": "Goles"},
+            log_x=True, opacity=0.75
+        )
+        fig_ej4.update_layout(template="plotly_white", legend_title_text="Posición",
+                              title="Valor de mercado vs calificación media (≥ 180 minutos jugados)")
+        st.plotly_chart(fig_ej4, width="stretch", key="ej4_dispersion")
+
+        # Correlación entre ambas variables para la selección actual.
+        # Pearson mide relación lineal; Spearman usa el orden de los valores y es más adecuado
+        # porque el valor de mercado está muy concentrado en pocos jugadores muy caros.
+        if vista_ej4.shape[0] >= 3:
+            pearson_ej4 = vista_ej4["valor_mercado"].corr(vista_ej4["calificacion_media"], method="pearson")
+            spearman_ej4 = vista_ej4["valor_mercado"].corr(vista_ej4["calificacion_media"], method="spearman")
+            st.caption(str(vista_ej4.shape[0]) + " jugadores · correlación de Pearson: "
+                       + str(round(pearson_ej4, 2)) + " · correlación de Spearman: " + str(round(spearman_ej4, 2))
+                       + " · eje horizontal en escala logarítmica")
