@@ -127,3 +127,78 @@ with tab_analisis1:
                 "seleccion_evento": "Selección"}),
             hide_index=True
         )
+
+    
+    # EJERCICIO 2. Densidad de eventos a lo largo del partido (mapa de calor)
+    
+    st.subheader("2. ¿En qué minutos se concentran los eventos?")
+
+    # Los eventos de la tanda de penaltis no ocurren durante el tiempo de juego: se excluyen
+    ev_ej2 = eventos_ext[~eventos_ext["tipo_evento"].str.contains("Penalty Shootout")].copy()
+
+    # En partidos sin prórroga, los minutos > 90 son descuento de la 2ª parte: los contamos en el 76-90
+    ev_ej2["minuto_tramo"] = ev_ej2["minuto_evento"]
+    ev_ej2.loc[(ev_ej2["prorroga"] == "NO") & (ev_ej2["minuto_evento"] > 90), "minuto_tramo"] = 90
+
+    # Tramos de 15 minutos: 1-15, 16-30, ..., 76-90 y los dos de la prórroga (91-105 y 106-120)
+    inicio_tramo = ((ev_ej2["minuto_tramo"] - 1) // 15) * 15
+    ev_ej2["tramo"] = (inicio_tramo + 1).astype(str) + "-" + (inicio_tramo + 15).astype(str) + "'"
+    orden_tramos = ["1-15'", "16-30'", "31-45'", "46-60'", "61-75'", "76-90'", "91-105'", "106-120'"]
+
+    tipos_ej2 = [t for t in orden_eventos if "tanda" not in t]
+    col1_ej2, col2_ej2 = st.columns(2)
+    filtro_tipo_ej2 = col1_ej2.multiselect("Tipo de evento", tipos_ej2, default=["Gol"], key="ej2_tipo")
+    filtro_ronda_ej2 = col2_ej2.multiselect("Ronda", orden_rondas, default=orden_rondas, key="ej2_ronda")
+
+    ev_ej2 = ev_ej2[ev_ej2["tipo_es"].isin(filtro_tipo_ej2) & ev_ej2["ronda_es"].isin(filtro_ronda_ej2)]
+
+    if ev_ej2.empty:
+        st.info("No hay eventos con estos filtros.")
+    else:
+        # Tabla tipo de evento x tramo con el número de eventos (0 donde no hay ninguno)
+        tabla_ej2 = ev_ej2.pivot_table(index="tipo_es", columns="tramo", values="index_evento",
+                                       aggfunc="count", fill_value=0)
+        tabla_ej2 = tabla_ej2.reindex(columns=orden_tramos, fill_value=0)
+
+        fig_ej2 = px.imshow(
+            tabla_ej2, text_auto=True, aspect="auto", color_continuous_scale="Reds",
+            labels={"x": "Tramo del partido", "y": "Tipo de evento", "color": "Eventos"}
+        )
+        fig_ej2.update_layout(template="plotly_white", title="Número de eventos por tramo de 15 minutos")
+        st.plotly_chart(fig_ej2, width="stretch", key="ej2_mapa")
+        st.caption("Los tramos 91-105' y 106-120' son la prórroga, que solo se juega en algunos partidos de "
+                   "eliminatoria. En partidos sin prórroga, el descuento de la 2ª parte se cuenta en 76-90'.")
+
+        # Para comparar partes de distinta duración y jugadas en distinto número de partidos,
+        # calculamos la media de eventos por partido y por cada 15 minutos jugados
+        partidos_ej2 = partidos[partidos["ronda_es"].isin(filtro_ronda_ej2)]
+        n_partidos = partidos_ej2.shape[0]
+        n_prorrogas = (partidos_ej2["prorroga"] == "SI").sum()
+
+        ev_ej2["parte"] = "2ª parte (46-90')"
+        ev_ej2.loc[ev_ej2["minuto_tramo"] <= 45, "parte"] = "1ª parte (1-45')"
+        ev_ej2.loc[ev_ej2["minuto_tramo"] > 90, "parte"] = "Prórroga (91-120')"
+
+        resumen_ej2 = pd.DataFrame({
+            "parte": ["1ª parte (1-45')", "2ª parte (46-90')", "Prórroga (91-120')"],
+            "partidos": [n_partidos, n_partidos, n_prorrogas],
+            "minutos": [45, 45, 30]
+        })
+        conteo_ej2 = ev_ej2["parte"].value_counts()
+        resumen_ej2["eventos"] = resumen_ej2["parte"].map(conteo_ej2).fillna(0).astype(int)
+        resumen_ej2["eventos_partido_15min"] = (
+            resumen_ej2["eventos"] / resumen_ej2["partidos"] / (resumen_ej2["minutos"] / 15)
+        ).round(2)
+        # Si en las rondas filtradas no hubo prórrogas, esa fila no se puede calcular
+        resumen_ej2 = resumen_ej2[resumen_ej2["partidos"] > 0]
+
+        fig_ej2b = px.bar(
+            resumen_ej2, x="parte", y="eventos_partido_15min", text_auto=".2f",
+            hover_data=["eventos", "partidos"],
+            labels={"parte": "", "eventos_partido_15min": "Eventos por partido cada 15 min",
+                    "eventos": "Eventos", "partidos": "Partidos"}
+        )
+        fig_ej2b.update_layout(template="plotly_white", title="Comparación entre partes (media por partido)")
+        st.plotly_chart(fig_ej2b, width="stretch", key="ej2_partes")
+
+    
