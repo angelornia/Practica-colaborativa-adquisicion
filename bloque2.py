@@ -76,7 +76,7 @@ selecciones = sorted(jugadores["seleccion_nacional"].unique())
 
 
 # SECCIÓN 2. ESTRUCTURA DE LA APLICACIÓN 
-# =============================================================================
+
 st.title("Mundial 2026: análisis visual")
 
 tab_analisis1, tab_analisis2, tab_analisis3 = st.tabs([
@@ -85,3 +85,45 @@ tab_analisis1, tab_analisis2, tab_analisis3 = st.tabs([
     "Análisis 3 · Impacto arbitral"
 ])
 
+
+# ANÁLISIS 1. VENTANAS DE PARTIDO 
+
+with tab_analisis1:
+    st.header("Análisis 1. Ventanas de partido")
+
+    # EJERCICIO 1. Eventos de un partido (gráfico de barras)
+    
+    st.subheader("1. Eventos de un partido")
+
+    partido_ej1 = st.selectbox("Partido", partidos["partido"], key="ej1_partido")
+
+    ev_ej1 = eventos_ext[eventos_ext["partido"] == partido_ej1].copy()
+    # Cada evento cuenta como 1: si hay varios en el mismo minuto, las barras se apilan
+    ev_ej1["n_eventos"] = 1
+
+    if ev_ej1.empty:
+        st.info("No hay eventos registrados en este partido.")
+    else:
+        fig_ej1 = px.bar(
+            ev_ej1, x="minuto_evento", y="n_eventos", color="tipo_es",
+            color_discrete_map=colores_evento,
+            category_orders={"tipo_es": orden_eventos},
+            hover_name="nombre_jugador",
+            hover_data={"seleccion_evento": True, "minuto_evento": True, "tipo_es": True, "n_eventos": False},
+            labels={"minuto_evento": "Minuto", "n_eventos": "Eventos", "tipo_es": "Tipo de evento",
+                    "seleccion_evento": "Selección"}
+        )
+        fig_ej1.update_layout(template="plotly_white", title=partido_ej1, legend_title_text="Tipo de evento")
+        # El eje llega al 125 para que se vea la tanda de penaltis (minuto 121)
+        fig_ej1.update_xaxes(title="Minuto de partido", range=[0, 125], dtick=15)
+        fig_ej1.update_yaxes(title="Número de eventos", dtick=1)
+        st.plotly_chart(fig_ej1, width="stretch", key="ej1_grafico")
+        st.caption("Al pasar el ratón por cada barra se ve el jugador, su selección y el minuto. "
+                   "El minuto 121 corresponde a la tanda de penaltis.")
+
+        st.dataframe(
+            ev_ej1[["minuto_evento", "tipo_es", "nombre_jugador", "seleccion_evento"]].rename(columns={
+                "minuto_evento": "Minuto", "tipo_es": "Evento", "nombre_jugador": "Jugador",
+                "seleccion_evento": "Selección"}),
+            hide_index=True
+        )
