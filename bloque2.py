@@ -1,0 +1,309 @@
+# PROYECTO COLABORATIVO - BLOQUE 2
+# Análisis visual del Mundial 2026 con Plotly y Streamlit
+
+# SECCIÓN 0. IMPORTS, CONFIGURACIÓN Y CARGA DE DATOS 
+
+import pandas as pd
+import plotly.express as px
+import streamlit as st
+
+st.set_page_config(page_title="Mundial 2026", layout="wide")
+
+# Archivos generados en el Bloque 1 
+partidos = pd.read_excel("partidosWC26.xlsx", index_col=0)
+eventos = pd.read_excel("eventosWC26.xlsx", index_col=0)
+jugadores = pd.read_excel("jugadoresWC2026.xlsx", index_col=0)
+
+
+# SECCIÓN 1. PREPARACIÓN COMÚN DE DATOS Y DICCIONARIOS 
+
+# Nombres en español para mostrar en los gráficos
+nombres_evento = {
+    "Goal": "Gol",
+    "Assist": "Asistencia",
+    "Yellow Card": "Tarjeta amarilla",
+    "Red Card": "Tarjeta roja",
+    "VAR Review": "Revisión VAR",
+    "Penalty Shootout Goal": "Penalti marcado (tanda)",
+    "Penalty Shootout Miss": "Penalti fallado (tanda)"
+}
+orden_eventos = list(nombres_evento.values())
+
+# Un color fijo por tipo de evento, para que coincida en todos los gráficos
+colores_evento = {
+    "Gol": "#2a9d8f",
+    "Asistencia": "#8ab17d",
+    "Tarjeta amarilla": "#e9c46a",
+    "Tarjeta roja": "#e63946",
+    "Revisión VAR": "#6c757d",
+    "Penalti marcado (tanda)": "#264653",
+    "Penalti fallado (tanda)": "#f4a261"
+}
+
+nombres_ronda = {
+    "Group Stage": "Fase de grupos",
+    "Round of 32": "Dieciseisavos",
+    "Round of 16": "Octavos",
+    "Quarter-finals": "Cuartos",
+    "Semi-finals": "Semifinales",
+    "Third-place match": "Tercer puesto",
+    "Final": "Final"
+}
+orden_rondas = list(nombres_ronda.values())
+
+nombres_posicion = {"GK": "Portero", "DEF": "Defensa", "MID": "Centrocampista", "FWD": "Delantero"}
+orden_posiciones = list(nombres_posicion.values())
+
+# Columnas en español en los DataFrames
+partidos["ronda_es"] = partidos["ronda"].replace(nombres_ronda)
+eventos["tipo_es"] = eventos["tipo_evento"].replace(nombres_evento)
+jugadores["posicion_es"] = jugadores["posicion"].replace(nombres_posicion)
+
+# Nombre legible de cada partido para los selectores: "1 · Mexico vs South Africa (11/06)"
+partidos["partido"] = (
+    partidos.index.astype(str) + " · " + partidos["seleccion_local"] + " vs "
+    + partidos["seleccion_visitante"] + " (" + partidos["fecha_partido"].dt.strftime("%d/%m") + ")"
+)
+
+# Eventos con la información de su partido (ronda, selecciones, prórroga...)
+eventos_ext = eventos.reset_index().merge(
+    partidos[["partido", "ronda_es", "seleccion_local", "seleccion_visitante", "prorroga"]].reset_index(),
+    on="index_partido", how="left"
+)
+
+# Lista de selecciones ordenada alfabéticamente
+selecciones = sorted(jugadores["seleccion_nacional"].unique())
+
+
+# SECCIÓN 2. ESTRUCTURA DE LA APLICACIÓN 
+
+st.title("Mundial 2026: análisis visual")
+
+tab_analisis1, tab_analisis2, tab_analisis3 = st.tabs([
+    "Análisis 1 · Ventanas de partido",
+    "Análisis 2 · Rendimiento de jugadores",
+    "Análisis 3 · Impacto arbitral"
+])
+
+
+# ANÁLISIS 1. VENTANAS DE PARTIDO 
+
+with tab_analisis1:
+    st.header("Análisis 1. Ventanas de partido")
+
+    # EJERCICIO 1. Eventos de un partido (gráfico de barras)
+    
+    st.subheader("1. Eventos de un partido")
+
+    partido_ej1 = st.selectbox("Partido", partidos["partido"], key="ej1_partido")
+
+    ev_ej1 = eventos_ext[eventos_ext["partido"] == partido_ej1].copy()
+    # Cada evento cuenta como 1: si hay varios en el mismo minuto, las barras se apilan
+    ev_ej1["n_eventos"] = 1
+
+    if ev_ej1.empty:
+        st.info("No hay eventos registrados en este partido.")
+    else:
+        fig_ej1 = px.bar(
+            ev_ej1, x="minuto_evento", y="n_eventos", color="tipo_es",
+            color_discrete_map=colores_evento,
+            category_orders={"tipo_es": orden_eventos},
+            hover_name="nombre_jugador",
+            hover_data={"seleccion_evento": True, "minuto_evento": True, "tipo_es": True, "n_eventos": False},
+            labels={"minuto_evento": "Minuto", "n_eventos": "Eventos", "tipo_es": "Tipo de evento",
+                    "seleccion_evento": "Selección"}
+        )
+        fig_ej1.update_layout(template="plotly_white", title=partido_ej1, legend_title_text="Tipo de evento")
+        # El eje llega al 125 para que se vea la tanda de penaltis (minuto 121)
+        fig_ej1.update_xaxes(title="Minuto de partido", range=[0, 125], dtick=15)
+        fig_ej1.update_yaxes(title="Número de eventos", dtick=1)
+        st.plotly_chart(fig_ej1, width="stretch", key="ej1_grafico")
+        st.caption("Al pasar el ratón por cada barra se ve el jugador, su selección y el minuto. "
+                   "El minuto 121 corresponde a la tanda de penaltis.")
+
+        st.dataframe(
+            ev_ej1[["minuto_evento", "tipo_es", "nombre_jugador", "seleccion_evento"]].rename(columns={
+                "minuto_evento": "Minuto", "tipo_es": "Evento", "nombre_jugador": "Jugador",
+                "seleccion_evento": "Selección"}),
+            hide_index=True
+        )
+
+    
+    # EJERCICIO 2. Densidad de eventos a lo largo del partido (mapa de calor)
+    
+    st.subheader("2. ¿En qué minutos se concentran los eventos?")
+
+    # Los eventos de la tanda de penaltis no ocurren durante el tiempo de juego: se excluyen
+    ev_ej2 = eventos_ext[~eventos_ext["tipo_evento"].str.contains("Penalty Shootout")].copy()
+
+    # En partidos sin prórroga, los minutos > 90 son descuento de la 2ª parte: los contamos en el 76-90
+    ev_ej2["minuto_tramo"] = ev_ej2["minuto_evento"]
+    ev_ej2.loc[(ev_ej2["prorroga"] == "NO") & (ev_ej2["minuto_evento"] > 90), "minuto_tramo"] = 90
+
+    # Tramos de 15 minutos: 1-15, 16-30, ..., 76-90 y los dos de la prórroga (91-105 y 106-120)
+    inicio_tramo = ((ev_ej2["minuto_tramo"] - 1) // 15) * 15
+    ev_ej2["tramo"] = (inicio_tramo + 1).astype(str) + "-" + (inicio_tramo + 15).astype(str) + "'"
+    orden_tramos = ["1-15'", "16-30'", "31-45'", "46-60'", "61-75'", "76-90'", "91-105'", "106-120'"]
+
+    tipos_ej2 = [t for t in orden_eventos if "tanda" not in t]
+    col1_ej2, col2_ej2 = st.columns(2)
+    filtro_tipo_ej2 = col1_ej2.multiselect("Tipo de evento", tipos_ej2, default=["Gol"], key="ej2_tipo")
+    filtro_ronda_ej2 = col2_ej2.multiselect("Ronda", orden_rondas, default=orden_rondas, key="ej2_ronda")
+
+    ev_ej2 = ev_ej2[ev_ej2["tipo_es"].isin(filtro_tipo_ej2) & ev_ej2["ronda_es"].isin(filtro_ronda_ej2)]
+
+    if ev_ej2.empty:
+        st.info("No hay eventos con estos filtros.")
+    else:
+        # Tabla tipo de evento x tramo con el número de eventos (0 donde no hay ninguno)
+        tabla_ej2 = ev_ej2.pivot_table(index="tipo_es", columns="tramo", values="index_evento",
+                                       aggfunc="count", fill_value=0)
+        tabla_ej2 = tabla_ej2.reindex(columns=orden_tramos, fill_value=0)
+
+        fig_ej2 = px.imshow(
+            tabla_ej2, text_auto=True, aspect="auto", color_continuous_scale="Reds",
+            labels={"x": "Tramo del partido", "y": "Tipo de evento", "color": "Eventos"}
+        )
+        fig_ej2.update_layout(template="plotly_white", title="Número de eventos por tramo de 15 minutos")
+        st.plotly_chart(fig_ej2, width="stretch", key="ej2_mapa")
+        st.caption("Los tramos 91-105' y 106-120' son la prórroga, que solo se juega en algunos partidos de "
+                   "eliminatoria. En partidos sin prórroga, el descuento de la 2ª parte se cuenta en 76-90'.")
+
+        # Para comparar partes de distinta duración y jugadas en distinto número de partidos,
+        # calculamos la media de eventos por partido y por cada 15 minutos jugados
+        partidos_ej2 = partidos[partidos["ronda_es"].isin(filtro_ronda_ej2)]
+        n_partidos = partidos_ej2.shape[0]
+        n_prorrogas = (partidos_ej2["prorroga"] == "SI").sum()
+
+        ev_ej2["parte"] = "2ª parte (46-90')"
+        ev_ej2.loc[ev_ej2["minuto_tramo"] <= 45, "parte"] = "1ª parte (1-45')"
+        ev_ej2.loc[ev_ej2["minuto_tramo"] > 90, "parte"] = "Prórroga (91-120')"
+
+        resumen_ej2 = pd.DataFrame({
+            "parte": ["1ª parte (1-45')", "2ª parte (46-90')", "Prórroga (91-120')"],
+            "partidos": [n_partidos, n_partidos, n_prorrogas],
+            "minutos": [45, 45, 30]
+        })
+        conteo_ej2 = ev_ej2["parte"].value_counts()
+        resumen_ej2["eventos"] = resumen_ej2["parte"].map(conteo_ej2).fillna(0).astype(int)
+        resumen_ej2["eventos_partido_15min"] = (
+            resumen_ej2["eventos"] / resumen_ej2["partidos"] / (resumen_ej2["minutos"] / 15)
+        ).round(2)
+        # Si en las rondas filtradas no hubo prórrogas, esa fila no se puede calcular
+        resumen_ej2 = resumen_ej2[resumen_ej2["partidos"] > 0]
+
+        fig_ej2b = px.bar(
+            resumen_ej2, x="parte", y="eventos_partido_15min", text_auto=".2f",
+            hover_data=["eventos", "partidos"],
+            labels={"parte": "", "eventos_partido_15min": "Eventos por partido cada 15 min",
+                    "eventos": "Eventos", "partidos": "Partidos"}
+        )
+        fig_ej2b.update_layout(template="plotly_white", title="Comparación entre partes (media por partido)")
+        st.plotly_chart(fig_ej2b, width="stretch", key="ej2_partes")
+
+
+    # EJERCICIO 3. Eventos a favor y en contra de una selección (gráfico circular)
+
+    st.subheader("3. Eventos a favor y en contra de una selección")
+
+    seleccion_ej3 = st.selectbox("Selección", selecciones, key="ej3_seleccion")
+
+    # Todos los eventos de los partidos que jugó la selección (los suyos y los de sus rivales)
+    ev_ej3 = eventos_ext[
+        (eventos_ext["seleccion_local"] == seleccion_ej3) | (eventos_ext["seleccion_visitante"] == seleccion_ej3)
+    ].copy()
+
+    # Un evento es A FAVOR si beneficia a la selección:
+    #   - eventos positivos de la propia selección (gol, asistencia, penalti marcado en la tanda)
+    #   - eventos negativos del rival (tarjetas, revisiones VAR, penalti fallado en la tanda)
+    # y EN CONTRA en los casos contrarios (una amarilla propia o un gol del rival).
+    eventos_positivos = ["Gol", "Asistencia", "Penalti marcado (tanda)"]
+    es_propio = ev_ej3["seleccion_evento"] == seleccion_ej3
+    es_positivo = ev_ej3["tipo_es"].isin(eventos_positivos)
+
+    ev_ej3["sentido"] = "En contra"
+    ev_ej3.loc[(es_propio & es_positivo) | (~es_propio & ~es_positivo), "sentido"] = "A favor"
+    ev_ej3["categoria"] = ev_ej3["tipo_es"] + " " + ev_ej3["sentido"].str.lower()
+
+    if ev_ej3.empty:
+        st.info("No hay eventos registrados para esta selección.")
+    else:
+        resumen_ej3 = ev_ej3.groupby(["sentido", "categoria"], as_index=False).agg(
+            eventos=("index_evento", "count")
+        )
+        # Primero todas las porciones a favor y después las de en contra
+        resumen_ej3 = resumen_ej3.sort_values(["sentido", "eventos"], ascending=[True, False])
+
+        fig_ej3 = px.pie(
+            resumen_ej3, names="categoria", values="eventos", color="sentido",
+            color_discrete_map={"A favor": "#2a9d8f", "En contra": "#e63946"}, hole=0.4
+        )
+        # sort=False respeta el orden de la tabla; el borde blanco separa porciones del mismo color
+        fig_ej3.update_traces(sort=False, textinfo="label+value", marker_line_color="white",
+                              marker_line_width=2)
+        fig_ej3.update_layout(template="plotly_white", showlegend=False,
+                              title="Eventos de " + seleccion_ej3 + " en el Mundial (verde: a favor, rojo: en contra)")
+        st.plotly_chart(fig_ej3, width="stretch", key="ej3_circular")
+
+        n_partidos_ej3 = ev_ej3["index_partido"].nunique()
+        st.caption(seleccion_ej3 + " tiene eventos registrados en " + str(n_partidos_ej3) + " partidos. "
+                   "Las tarjetas y revisiones VAR del rival se cuentan a favor; las propias, en contra.")
+        st.dataframe(resumen_ej3.rename(columns={"sentido": "Sentido", "categoria": "Evento",
+                                                 "eventos": "Número"}), hide_index=True)
+
+
+# ANÁLISIS 2. RENDIMIENTO DE JUGADORES CLAVE
+
+with tab_analisis2:
+    st.header("Análisis 2. Rendimiento de jugadores clave")
+
+    
+    # EJERCICIO 4. Valor de mercado vs calificación media (gráfico de dispersión) 
+   
+    st.subheader("4. Valor de mercado frente a calificación media")
+
+    # Solo jugadores con al menos 180 minutos jugados (y con calificación)
+    base_ej4 = jugadores[(jugadores["minutos_jugados"] >= 180) & jugadores["calificacion_media"].notna()]
+    base_ej4 = base_ej4.reset_index()
+
+    col1_ej4, col2_ej4, col3_ej4 = st.columns(3)
+    filtro_sel_ej4 = col1_ej4.multiselect("Selección (vacío = todas)", selecciones, key="ej4_seleccion")
+    filtro_pj_ej4 = col2_ej4.slider(
+        "Partidos jugados", int(base_ej4["partidos_jugados"].min()), int(base_ej4["partidos_jugados"].max()),
+        (int(base_ej4["partidos_jugados"].min()), int(base_ej4["partidos_jugados"].max())), key="ej4_partidos"
+    )
+    filtro_pos_ej4 = col3_ej4.multiselect("Posición", orden_posiciones, default=orden_posiciones, key="ej4_posicion")
+
+    vista_ej4 = base_ej4[
+        base_ej4["partidos_jugados"].between(*filtro_pj_ej4) & base_ej4["posicion_es"].isin(filtro_pos_ej4)
+    ]
+    if filtro_sel_ej4:
+        vista_ej4 = vista_ej4[vista_ej4["seleccion_nacional"].isin(filtro_sel_ej4)]
+
+    if vista_ej4.empty:
+        st.info("No hay jugadores con estos filtros.")
+    else:
+        fig_ej4 = px.scatter(
+            vista_ej4, x="valor_mercado", y="calificacion_media", color="posicion_es",
+            category_orders={"posicion_es": orden_posiciones},
+            hover_name="nombre_jugador",
+            hover_data={"seleccion_nacional": True, "club_jugador": True, "partidos_jugados": True,
+                        "minutos_jugados": True, "goles": True, "valor_mercado": ":.1f"},
+            labels={"valor_mercado": "Valor de mercado (M€)", "calificacion_media": "Calificación media",
+                    "posicion_es": "Posición", "seleccion_nacional": "Selección", "club_jugador": "Club",
+                    "partidos_jugados": "Partidos", "minutos_jugados": "Minutos", "goles": "Goles"},
+            log_x=True, opacity=0.75
+        )
+        fig_ej4.update_layout(template="plotly_white", legend_title_text="Posición",
+                              title="Valor de mercado vs calificación media (≥ 180 minutos jugados)")
+        st.plotly_chart(fig_ej4, width="stretch", key="ej4_dispersion")
+
+        # Correlación entre ambas variables para la selección actual.
+        # Pearson mide relación lineal; Spearman usa el orden de los valores y es más adecuado
+        # porque el valor de mercado está muy concentrado en pocos jugadores muy caros.
+        if vista_ej4.shape[0] >= 3:
+            pearson_ej4 = vista_ej4["valor_mercado"].corr(vista_ej4["calificacion_media"], method="pearson")
+            spearman_ej4 = vista_ej4["valor_mercado"].corr(vista_ej4["calificacion_media"], method="spearman")
+            st.caption(str(vista_ej4.shape[0]) + " jugadores · correlación de Pearson: "
+                       + str(round(pearson_ej4, 2)) + " · correlación de Spearman: " + str(round(spearman_ej4, 2))
+                       + " · eje horizontal en escala logarítmica")
