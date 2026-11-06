@@ -458,3 +458,38 @@ else:
         col4_ej6.dataframe(infra_ej6.sort_values("valor_mercado", ascending=False)[columnas_ej6]
                             .rename(columns=nombres_ej6), hide_index=True)
 
+
+
+# ANÁLISIS 3. IMPACTO ARBITRAL
+
+with tab_analisis3:
+    st.header("Análisis 3. Impacto arbitral")
+
+    # EJERCICIO 7. Tarjetas por partido según la ronda (box plot)
+    st.subheader("7. Tarjetas por partido según la ronda")
+
+    # Número de tarjetas (amarillas + rojas) de cada partido
+    tarjetas_ej7 = eventos[eventos["tipo_evento"].isin(["Yellow Card", "Red Card"])]
+    conteo_ej7 = tarjetas_ej7.groupby("index_partido")["tipo_evento"].count()
+
+    # Partimos de la tabla de partidos para incluir también los partidos sin ninguna tarjeta (0)
+    partidos_ej7 = partidos.reset_index()[["index_partido", "partido", "ronda_es", "arbitro_partido"]].copy()
+    partidos_ej7["tarjetas"] = partidos_ej7["index_partido"].map(conteo_ej7).fillna(0).astype(int)
+
+    fig_ej7 = px.box(
+        partidos_ej7, x="ronda_es", y="tarjetas", points="all",
+        category_orders={"ronda_es": orden_rondas},
+        hover_name="partido", hover_data={"arbitro_partido": True, "ronda_es": False},
+        labels={"ronda_es": "Ronda", "tarjetas": "Tarjetas por partido", "arbitro_partido": "Árbitro"}
+    )
+    fig_ej7.update_layout(template="plotly_white", title="Distribución del número de tarjetas por partido en cada ronda")
+    st.plotly_chart(fig_ej7, width="stretch", key="ej7_box")
+
+    resumen_ej7 = partidos_ej7.groupby("ronda_es").agg(
+        partidos=("tarjetas", "count"), media=("tarjetas", "mean"), mediana=("tarjetas", "median"),
+        maximo=("tarjetas", "max")
+    ).reindex(orden_rondas).round(2).reset_index()
+    st.caption("Cada punto es un partido (al pasar el ratón se ve cuál). Tercer puesto y final tienen un "
+               "único partido, por lo que no forman una caja.")
+    st.dataframe(resumen_ej7.rename(columns={"ronda_es": "Ronda", "partidos": "Partidos", "media": "Media",
+                                             "mediana": "Mediana", "maximo": "Máximo"}), hide_index=True)
