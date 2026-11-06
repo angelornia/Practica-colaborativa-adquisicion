@@ -307,3 +307,84 @@ with tab_analisis2:
             st.caption(str(vista_ej4.shape[0]) + " jugadores · correlación de Pearson: "
                        + str(round(pearson_ej4, 2)) + " · correlación de Spearman: " + str(round(spearman_ej4, 2))
                        + " · eje horizontal en escala logarítmica")
+            
+# EJERCICIO 5. Métricas por minuto y top 15 de jugadores
+st.subheader("5. Top 15 por métrica de rendimiento")
+
+# Ranking de valor de mercado entre TODOS los jugadores del Mundial.Se calcula antes de filtrar para que la posición no cambie al aplicar los filtros.
+base_ej5 = jugadores.reset_index()
+base_ej5["ranking_valor"] = base_ej5["valor_mercado"].rank(ascending=False, method="min").astype(int)
+base_ej5 = base_ej5[base_ej5["minutos_jugados"] > 0].copy()
+base_ej5["ranking_valor_txt"] = base_ej5["ranking_valor"].astype(str) + "º"
+
+base_ej5["goles_minuto"] = base_ej5["goles"] / base_ej5["minutos_jugados"]
+base_ej5["goles_asistencias_minuto"] = (base_ej5["goles"] + base_ej5["asistencias"]) / base_ej5["minutos_jugados"]
+base_ej5["asistencias_minuto"] = base_ej5["asistencias"] / base_ej5["minutos_jugados"]
+base_ej5["goles_concedidos_minuto"] = base_ej5["goles_concedidos"] / base_ej5["minutos_jugados"]
+base_ej5["amarillas_minuto"] = base_ej5["tarjetas_amarillas"] / base_ej5["minutos_jugados"]
+base_ej5["rojas_minuto"] = base_ej5["tarjetas_rojas"] / base_ej5["minutos_jugados"]
+
+# Aquí ajustamos las ponderaciones estipuladas por el enunciado
+# Los jugadores de campo no tienen goles concedidos (no aplica), así que cuentan como 0.
+base_ej5["indice_agregado_minuto"] = (
+    1.0 * base_ej5["goles_minuto"]
+    + 0.5 * base_ej5["goles_asistencias_minuto"]
+    + 0.5 * base_ej5["asistencias_minuto"]
+    - 0.5 * base_ej5["goles_concedidos_minuto"].fillna(0)
+    - 0.2 * base_ej5["amarillas_minuto"]
+    - 1.0 * base_ej5["rojas_minuto"]
+)
+
+# Nombre visible de cada métrica -> (columna, True si "mejor" es un valor más alto)
+metricas_ej5 = {
+    "Goles por minuto": ("goles_minuto", True),
+    "Goles + asistencias por minuto": ("goles_asistencias_minuto", True),
+    "Asistencias por minuto": ("asistencias_minuto", True),
+    "Goles concedidos por minuto (porteros)": ("goles_concedidos_minuto", False),
+    "Tarjetas amarillas por minuto": ("amarillas_minuto", False),
+    "Tarjetas rojas por minuto": ("rojas_minuto", False),
+    "Índice agregado de rendimiento": ("indice_agregado_minuto", True)
+}
+
+col1_ej5, col2_ej5 = st.columns(2)
+metrica_ej5 = col1_ej5.selectbox("Métrica", list(metricas_ej5.keys()), index=6, key="ej5_metrica")
+# Hemos incluido un minimo de minutos ya que con pocos minutos las métricas por minuto se disparan.
+min_minutos_ej5 = col2_ej5.slider("Minutos jugados mínimos", 0, 600, 180, step=30, key="ej5_minutos")
+
+columna_ej5, mas_es_mejor = metricas_ej5[metrica_ej5]
+vista_ej5 = base_ej5[(base_ej5["minutos_jugados"] >= min_minutos_ej5) & base_ej5[columna_ej5].notna()]
+
+
+# En caso de empate, va primero quien ha jugado más minutos.
+top_ej5 = vista_ej5.sort_values([columna_ej5, "minutos_jugados"], ascending=[not mas_es_mejor, False]).head(15)
+
+if top_ej5.empty:
+    st.info("No hay jugadores con estos filtros.")
+else:
+    # Se muestra el valor por cada 90 minutos (valor por minuto x 90) para que se lea mejor;
+    # el orden del ranking es exactamente el mismo
+    top_ej5 = top_ej5.copy()
+    top_ej5["valor_90"] = (top_ej5[columna_ej5] * 90).round(2)
+    top_ej5["etiqueta"] = top_ej5["valor_90"].astype(str) + "  ·  valor: " + top_ej5["ranking_valor_txt"]
+
+    fig_ej5 = px.bar(
+        top_ej5, x="valor_90", y="nombre_jugador", orientation="h", color="posicion_es",
+        category_orders={"posicion_es": orden_posiciones}, text="etiqueta",
+        hover_data={"seleccion_nacional": True, "minutos_jugados": True, "valor_mercado": ":.1f",
+                    "ranking_valor_txt": True, "etiqueta": False},
+        labels={"valor_90": metrica_ej5.replace("por minuto", "") + " (por cada 90 min)",
+                "nombre_jugador": "", "posicion_es": "Posición", "seleccion_nacional": "Selección",
+                "minutos_jugados": "Minutos", "valor_mercado": "Valor (M€)",
+                "ranking_valor_txt": "Ranking de valor"}
+    )
+    # El mejor arriba
+    fig_ej5.update_yaxes(categoryorder="array", categoryarray=list(top_ej5["nombre_jugador"])[::-1])
+    fig_ej5.update_traces(textposition="outside")
+    fig_ej5.update_layout(template="plotly_white", height=600, legend_title_text="Posición",
+                            title="Top 15: " + metrica_ej5 + " (mín. " + str(min_minutos_ej5) + " minutos)")
+    st.plotly_chart(fig_ej5, width="stretch", key="ej5_top15")
+
+    n_top100 = (top_ej5["ranking_valor"] <= 100).sum()
+    st.caption("Junto a cada barra aparece su posición en el ranking de valor de mercado de los "
+                + str(jugadores.shape[0]) + " jugadores del Mundial. " + str(n_top100)
+                + " de estos 15 jugadores están entre los 100 más valiosos.")
