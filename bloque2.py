@@ -309,154 +309,154 @@ with tab_analisis2:
                        + " · eje horizontal en escala logarítmica")
 
                        
-# EJERCICIO 5. Métricas por minuto y top 15 de jugadores
-st.subheader("5. Top 15 por métrica de rendimiento")
+    # EJERCICIO 5. Métricas por minuto y top 15 de jugadores
+    st.subheader("5. Top 15 por métrica de rendimiento")
 
-# Ranking de valor de mercado entre TODOS los jugadores del Mundial.Se calcula antes de filtrar para que la posición no cambie al aplicar los filtros.
-base_ej5 = jugadores.reset_index()
-base_ej5["ranking_valor"] = base_ej5["valor_mercado"].rank(ascending=False, method="min").astype(int)
-base_ej5 = base_ej5[base_ej5["minutos_jugados"] > 0].copy()
-base_ej5["ranking_valor_txt"] = base_ej5["ranking_valor"].astype(str) + "º"
+    # Ranking de valor de mercado entre TODOS los jugadores del Mundial.Se calcula antes de filtrar para que la posición no cambie al aplicar los filtros.
+    base_ej5 = jugadores.reset_index()
+    base_ej5["ranking_valor"] = base_ej5["valor_mercado"].rank(ascending=False, method="min").astype(int)
+    base_ej5 = base_ej5[base_ej5["minutos_jugados"] > 0].copy()
+    base_ej5["ranking_valor_txt"] = base_ej5["ranking_valor"].astype(str) + "º"
 
-base_ej5["goles_minuto"] = base_ej5["goles"] / base_ej5["minutos_jugados"]
-base_ej5["goles_asistencias_minuto"] = (base_ej5["goles"] + base_ej5["asistencias"]) / base_ej5["minutos_jugados"]
-base_ej5["asistencias_minuto"] = base_ej5["asistencias"] / base_ej5["minutos_jugados"]
-base_ej5["goles_concedidos_minuto"] = base_ej5["goles_concedidos"] / base_ej5["minutos_jugados"]
-base_ej5["amarillas_minuto"] = base_ej5["tarjetas_amarillas"] / base_ej5["minutos_jugados"]
-base_ej5["rojas_minuto"] = base_ej5["tarjetas_rojas"] / base_ej5["minutos_jugados"]
+    base_ej5["goles_minuto"] = base_ej5["goles"] / base_ej5["minutos_jugados"]
+    base_ej5["goles_asistencias_minuto"] = (base_ej5["goles"] + base_ej5["asistencias"]) / base_ej5["minutos_jugados"]
+    base_ej5["asistencias_minuto"] = base_ej5["asistencias"] / base_ej5["minutos_jugados"]
+    base_ej5["goles_concedidos_minuto"] = base_ej5["goles_concedidos"] / base_ej5["minutos_jugados"]
+    base_ej5["amarillas_minuto"] = base_ej5["tarjetas_amarillas"] / base_ej5["minutos_jugados"]
+    base_ej5["rojas_minuto"] = base_ej5["tarjetas_rojas"] / base_ej5["minutos_jugados"]
 
-# Aquí ajustamos las ponderaciones estipuladas por el enunciado
-# Los jugadores de campo no tienen goles concedidos (no aplica), así que cuentan como 0.
-base_ej5["indice_agregado_minuto"] = (
-    1.0 * base_ej5["goles_minuto"]
-    + 0.5 * base_ej5["goles_asistencias_minuto"]
-    + 0.5 * base_ej5["asistencias_minuto"]
-    - 0.5 * base_ej5["goles_concedidos_minuto"].fillna(0)
-    - 0.2 * base_ej5["amarillas_minuto"]
-    - 1.0 * base_ej5["rojas_minuto"]
-)
-
-# Nombre visible de cada métrica -> (columna, True si "mejor" es un valor más alto)
-metricas_ej5 = {
-    "Goles por minuto": ("goles_minuto", True),
-    "Goles + asistencias por minuto": ("goles_asistencias_minuto", True),
-    "Asistencias por minuto": ("asistencias_minuto", True),
-    "Goles concedidos por minuto (porteros)": ("goles_concedidos_minuto", False),
-    "Tarjetas amarillas por minuto": ("amarillas_minuto", False),
-    "Tarjetas rojas por minuto": ("rojas_minuto", False),
-    "Índice agregado de rendimiento": ("indice_agregado_minuto", True)
-}
-
-col1_ej5, col2_ej5 = st.columns(2)
-metrica_ej5 = col1_ej5.selectbox("Métrica", list(metricas_ej5.keys()), index=6, key="ej5_metrica")
-# Hemos incluido un minimo de minutos ya que con pocos minutos las métricas por minuto se disparan.
-min_minutos_ej5 = col2_ej5.slider("Minutos jugados mínimos", 0, 600, 180, step=30, key="ej5_minutos")
-
-columna_ej5, mas_es_mejor = metricas_ej5[metrica_ej5]
-vista_ej5 = base_ej5[(base_ej5["minutos_jugados"] >= min_minutos_ej5) & base_ej5[columna_ej5].notna()]
-
-
-# En caso de empate, va primero quien ha jugado más minutos.
-top_ej5 = vista_ej5.sort_values([columna_ej5, "minutos_jugados"], ascending=[not mas_es_mejor, False]).head(15)
-
-if top_ej5.empty:
-    st.info("No hay jugadores con estos filtros.")
-else:
-    # Se muestra el valor por cada 90 minutos (valor por minuto x 90) para que se lea mejor;
-    # el orden del ranking es exactamente el mismo
-    top_ej5 = top_ej5.copy()
-    top_ej5["valor_90"] = (top_ej5[columna_ej5] * 90).round(2)
-    top_ej5["etiqueta"] = top_ej5["valor_90"].astype(str) + "  ·  valor: " + top_ej5["ranking_valor_txt"]
-
-    fig_ej5 = px.bar(
-        top_ej5, x="valor_90", y="nombre_jugador", orientation="h", color="posicion_es",
-        category_orders={"posicion_es": orden_posiciones}, text="etiqueta",
-        hover_data={"seleccion_nacional": True, "minutos_jugados": True, "valor_mercado": ":.1f",
-                    "ranking_valor_txt": True, "etiqueta": False},
-        labels={"valor_90": metrica_ej5.replace("por minuto", "") + " (por cada 90 min)",
-                "nombre_jugador": "", "posicion_es": "Posición", "seleccion_nacional": "Selección",
-                "minutos_jugados": "Minutos", "valor_mercado": "Valor (M€)",
-                "ranking_valor_txt": "Ranking de valor"}
+    # Aquí ajustamos las ponderaciones estipuladas por el enunciado
+    # Los jugadores de campo no tienen goles concedidos (no aplica), así que cuentan como 0.
+    base_ej5["indice_agregado_minuto"] = (
+        1.0 * base_ej5["goles_minuto"]
+        + 0.5 * base_ej5["goles_asistencias_minuto"]
+        + 0.5 * base_ej5["asistencias_minuto"]
+        - 0.5 * base_ej5["goles_concedidos_minuto"].fillna(0)
+        - 0.2 * base_ej5["amarillas_minuto"]
+        - 1.0 * base_ej5["rojas_minuto"]
     )
-    # El mejor arriba
-    fig_ej5.update_yaxes(categoryorder="array", categoryarray=list(top_ej5["nombre_jugador"])[::-1])
-    fig_ej5.update_traces(textposition="outside")
-    fig_ej5.update_layout(template="plotly_white", height=600, legend_title_text="Posición",
-                            title="Top 15: " + metrica_ej5 + " (mín. " + str(min_minutos_ej5) + " minutos)")
-    st.plotly_chart(fig_ej5, width="stretch", key="ej5_top15")
 
-    n_top100 = (top_ej5["ranking_valor"] <= 100).sum()
-    st.caption("Junto a cada barra aparece su posición en el ranking de valor de mercado de los "
-                + str(jugadores.shape[0]) + " jugadores del Mundial. " + str(n_top100)
-                + " de estos 15 jugadores están entre los 100 más valiosos.")
+    # Nombre visible de cada métrica -> (columna, True si "mejor" es un valor más alto)
+    metricas_ej5 = {
+        "Goles por minuto": ("goles_minuto", True),
+        "Goles + asistencias por minuto": ("goles_asistencias_minuto", True),
+        "Asistencias por minuto": ("asistencias_minuto", True),
+        "Goles concedidos por minuto (porteros)": ("goles_concedidos_minuto", False),
+        "Tarjetas amarillas por minuto": ("amarillas_minuto", False),
+        "Tarjetas rojas por minuto": ("rojas_minuto", False),
+        "Índice agregado de rendimiento": ("indice_agregado_minuto", True)
+    }
+
+    col1_ej5, col2_ej5 = st.columns(2)
+    metrica_ej5 = col1_ej5.selectbox("Métrica", list(metricas_ej5.keys()), index=6, key="ej5_metrica")
+    # Hemos incluido un minimo de minutos ya que con pocos minutos las métricas por minuto se disparan.
+    min_minutos_ej5 = col2_ej5.slider("Minutos jugados mínimos", 0, 600, 180, step=30, key="ej5_minutos")
+
+    columna_ej5, mas_es_mejor = metricas_ej5[metrica_ej5]
+    vista_ej5 = base_ej5[(base_ej5["minutos_jugados"] >= min_minutos_ej5) & base_ej5[columna_ej5].notna()]
+
+
+    # En caso de empate, va primero quien ha jugado más minutos.
+    top_ej5 = vista_ej5.sort_values([columna_ej5, "minutos_jugados"], ascending=[not mas_es_mejor, False]).head(15)
+
+    if top_ej5.empty:
+        st.info("No hay jugadores con estos filtros.")
+    else:
+        # Se muestra el valor por cada 90 minutos (valor por minuto x 90) para que se lea mejor;
+        # el orden del ranking es exactamente el mismo
+        top_ej5 = top_ej5.copy()
+        top_ej5["valor_90"] = (top_ej5[columna_ej5] * 90).round(2)
+        top_ej5["etiqueta"] = top_ej5["valor_90"].astype(str) + "  ·  valor: " + top_ej5["ranking_valor_txt"]
+
+        fig_ej5 = px.bar(
+            top_ej5, x="valor_90", y="nombre_jugador", orientation="h", color="posicion_es",
+            category_orders={"posicion_es": orden_posiciones}, text="etiqueta",
+            hover_data={"seleccion_nacional": True, "minutos_jugados": True, "valor_mercado": ":.1f",
+                        "ranking_valor_txt": True, "etiqueta": False},
+            labels={"valor_90": metrica_ej5.replace("por minuto", "") + " (por cada 90 min)",
+                    "nombre_jugador": "", "posicion_es": "Posición", "seleccion_nacional": "Selección",
+                    "minutos_jugados": "Minutos", "valor_mercado": "Valor (M€)",
+                    "ranking_valor_txt": "Ranking de valor"}
+        )
+        # El mejor arriba
+        fig_ej5.update_yaxes(categoryorder="array", categoryarray=list(top_ej5["nombre_jugador"])[::-1])
+        fig_ej5.update_traces(textposition="outside")
+        fig_ej5.update_layout(template="plotly_white", height=600, legend_title_text="Posición",
+                                title="Top 15: " + metrica_ej5 + " (mín. " + str(min_minutos_ej5) + " minutos)")
+        st.plotly_chart(fig_ej5, width="stretch", key="ej5_top15")
+
+        n_top100 = (top_ej5["ranking_valor"] <= 100).sum()
+        st.caption("Junto a cada barra aparece su posición en el ranking de valor de mercado de los "
+                    + str(jugadores.shape[0]) + " jugadores del Mundial. " + str(n_top100)
+                    + " de estos 15 jugadores están entre los 100 más valiosos.")
 
 
 
-# EJERCICIO 6. Minutos, calificación y valor de mercado (gráfico de burbujas)
-st.subheader("6. Minutos jugados, calificación y valor de mercado")
+    # EJERCICIO 6. Minutos, calificación y valor de mercado (gráfico de burbujas)
+    st.subheader("6. Minutos jugados, calificación y valor de mercado")
 
-base_ej6 = jugadores[(jugadores["minutos_jugados"] > 0) & jugadores["calificacion_media"].notna()].reset_index()
-base_ej6["marcador"] = "No ha marcado"
-base_ej6.loc[base_ej6["goles"] > 0, "marcador"] = "Ha marcado"
+    base_ej6 = jugadores[(jugadores["minutos_jugados"] > 0) & jugadores["calificacion_media"].notna()].reset_index()
+    base_ej6["marcador"] = "No ha marcado"
+    base_ej6.loc[base_ej6["goles"] > 0, "marcador"] = "Ha marcado"
 
-col1_ej6, col2_ej6 = st.columns(2)
-filtro_sel_ej6 = col1_ej6.multiselect("Selección (vacío = todas)", selecciones, key="ej6_seleccion")
-filtro_pos_ej6 = col2_ej6.multiselect("Posición", orden_posiciones, default=orden_posiciones, key="ej6_posicion")
+    col1_ej6, col2_ej6 = st.columns(2)
+    filtro_sel_ej6 = col1_ej6.multiselect("Selección (vacío = todas)", selecciones, key="ej6_seleccion")
+    filtro_pos_ej6 = col2_ej6.multiselect("Posición", orden_posiciones, default=orden_posiciones, key="ej6_posicion")
 
-vista_ej6 = base_ej6[base_ej6["posicion_es"].isin(filtro_pos_ej6)]
-if filtro_sel_ej6:
-    vista_ej6 = vista_ej6[vista_ej6["seleccion_nacional"].isin(filtro_sel_ej6)]
+    vista_ej6 = base_ej6[base_ej6["posicion_es"].isin(filtro_pos_ej6)]
+    if filtro_sel_ej6:
+        vista_ej6 = vista_ej6[vista_ej6["seleccion_nacional"].isin(filtro_sel_ej6)]
 
-if vista_ej6.empty:
-    st.info("No hay jugadores con estos filtros.")
-else:
-    fig_ej6 = px.scatter(
-        vista_ej6, x="minutos_jugados", y="calificacion_media", size="valor_mercado", color="marcador",
-        color_discrete_map={"Ha marcado": "#e63946", "No ha marcado": "#a8b2bd"},
-        category_orders={"marcador": ["Ha marcado", "No ha marcado"]},
-        hover_name="nombre_jugador",
-        hover_data={"seleccion_nacional": True, "posicion_es": True, "goles": True,
-                    "valor_mercado": ":.1f", "marcador": False},
-        labels={"minutos_jugados": "Minutos jugados", "calificacion_media": "Calificación media",
-                "valor_mercado": "Valor (M€)", "marcador": "", "seleccion_nacional": "Selección",
-                "posicion_es": "Posición", "goles": "Goles"},
-        size_max=40, opacity=0.7
-    )
-    fig_ej6.update_layout(template="plotly_white", legend_title_text="",
-                            title="Minutos, calificación y valor de mercado (tamaño de la burbuja = valor)")
-    st.plotly_chart(fig_ej6, width="stretch", key="ej6_burbujas")
-    st.caption("Cada burbuja es un jugador: su tamaño es el valor de mercado y en rojo están los que han marcado.")
+    if vista_ej6.empty:
+        st.info("No hay jugadores con estos filtros.")
+    else:
+        fig_ej6 = px.scatter(
+            vista_ej6, x="minutos_jugados", y="calificacion_media", size="valor_mercado", color="marcador",
+            color_discrete_map={"Ha marcado": "#e63946", "No ha marcado": "#a8b2bd"},
+            category_orders={"marcador": ["Ha marcado", "No ha marcado"]},
+            hover_name="nombre_jugador",
+            hover_data={"seleccion_nacional": True, "posicion_es": True, "goles": True,
+                        "valor_mercado": ":.1f", "marcador": False},
+            labels={"minutos_jugados": "Minutos jugados", "calificacion_media": "Calificación media",
+                    "valor_mercado": "Valor (M€)", "marcador": "", "seleccion_nacional": "Selección",
+                    "posicion_es": "Posición", "goles": "Goles"},
+            size_max=40, opacity=0.7
+        )
+        fig_ej6.update_layout(template="plotly_white", legend_title_text="",
+                                title="Minutos, calificación y valor de mercado (tamaño de la burbuja = valor)")
+        st.plotly_chart(fig_ej6, width="stretch", key="ej6_burbujas")
+        st.caption("Cada burbuja es un jugador: su tamaño es el valor de mercado y en rojo están los que han marcado.")
 
-    # Sobre e infrarrendimiento: comparamos la nota con el valor de mercado entre jugadores con al menos 180 minutos (con menos minutos la nota depende de muy pocas actuaciones).
-    #   - Sobrerrendimiento: nota en el 10 % más alto y valor en la mitad más baja
-    #   - Infrarrendimiento: valor en el 10 % más alto y nota en el 25 % más bajo
-    fiables_ej6 = vista_ej6[vista_ej6["minutos_jugados"] >= 180]
-    if fiables_ej6.shape[0] >= 10:
-        nota_alta = fiables_ej6["calificacion_media"].quantile(0.90)
-        nota_baja = fiables_ej6["calificacion_media"].quantile(0.25)
-        valor_alto = fiables_ej6["valor_mercado"].quantile(0.90)
-        valor_bajo = fiables_ej6["valor_mercado"].quantile(0.50)
+        # Sobre e infrarrendimiento: comparamos la nota con el valor de mercado entre jugadores con al menos 180 minutos (con menos minutos la nota depende de muy pocas actuaciones).
+        #   - Sobrerrendimiento: nota en el 10 % más alto y valor en la mitad más baja
+        #   - Infrarrendimiento: valor en el 10 % más alto y nota en el 25 % más bajo
+        fiables_ej6 = vista_ej6[vista_ej6["minutos_jugados"] >= 180]
+        if fiables_ej6.shape[0] >= 10:
+            nota_alta = fiables_ej6["calificacion_media"].quantile(0.90)
+            nota_baja = fiables_ej6["calificacion_media"].quantile(0.25)
+            valor_alto = fiables_ej6["valor_mercado"].quantile(0.90)
+            valor_bajo = fiables_ej6["valor_mercado"].quantile(0.50)
 
-        columnas_ej6 = ["nombre_jugador", "seleccion_nacional", "posicion_es", "minutos_jugados",
-                        "calificacion_media", "valor_mercado", "goles"]
-        nombres_ej6 = {"nombre_jugador": "Jugador", "seleccion_nacional": "Selección", "posicion_es": "Posición",
-                        "minutos_jugados": "Minutos", "calificacion_media": "Calificación",
-                        "valor_mercado": "Valor (M€)", "goles": "Goles"}
+            columnas_ej6 = ["nombre_jugador", "seleccion_nacional", "posicion_es", "minutos_jugados",
+                            "calificacion_media", "valor_mercado", "goles"]
+            nombres_ej6 = {"nombre_jugador": "Jugador", "seleccion_nacional": "Selección", "posicion_es": "Posición",
+                            "minutos_jugados": "Minutos", "calificacion_media": "Calificación",
+                            "valor_mercado": "Valor (M€)", "goles": "Goles"}
 
-        sobre_ej6 = fiables_ej6[(fiables_ej6["calificacion_media"] >= nota_alta)
-                                & (fiables_ej6["valor_mercado"] <= valor_bajo)]
-        infra_ej6 = fiables_ej6[(fiables_ej6["valor_mercado"] >= valor_alto)
-                                & (fiables_ej6["calificacion_media"] <= nota_baja)]
+            sobre_ej6 = fiables_ej6[(fiables_ej6["calificacion_media"] >= nota_alta)
+                                    & (fiables_ej6["valor_mercado"] <= valor_bajo)]
+            infra_ej6 = fiables_ej6[(fiables_ej6["valor_mercado"] >= valor_alto)
+                                    & (fiables_ej6["calificacion_media"] <= nota_baja)]
 
-        col3_ej6, col4_ej6 = st.columns(2)
-        col3_ej6.caption("**Sobrerrendimiento**: nota ≥ " + str(round(nota_alta, 2))
-                            + " y valor ≤ " + str(round(valor_bajo, 1)) + " M€")
-        col3_ej6.dataframe(sobre_ej6.sort_values("calificacion_media", ascending=False)[columnas_ej6]
-                            .rename(columns=nombres_ej6), hide_index=True)
-        col4_ej6.caption("**Infrarrendimiento**: valor ≥ " + str(round(valor_alto, 1))
-                            + " M€ y nota ≤ " + str(round(nota_baja, 2)))
-        col4_ej6.dataframe(infra_ej6.sort_values("valor_mercado", ascending=False)[columnas_ej6]
-                            .rename(columns=nombres_ej6), hide_index=True)
+            col3_ej6, col4_ej6 = st.columns(2)
+            col3_ej6.caption("**Sobrerrendimiento**: nota ≥ " + str(round(nota_alta, 2))
+                                + " y valor ≤ " + str(round(valor_bajo, 1)) + " M€")
+            col3_ej6.dataframe(sobre_ej6.sort_values("calificacion_media", ascending=False)[columnas_ej6]
+                                .rename(columns=nombres_ej6), hide_index=True)
+            col4_ej6.caption("**Infrarrendimiento**: valor ≥ " + str(round(valor_alto, 1))
+                                + " M€ y nota ≤ " + str(round(nota_baja, 2)))
+            col4_ej6.dataframe(infra_ej6.sort_values("valor_mercado", ascending=False)[columnas_ej6]
+                                .rename(columns=nombres_ej6), hide_index=True)
 
 
 
@@ -493,3 +493,105 @@ with tab_analisis3:
                "único partido, por lo que no forman una caja.")
     st.dataframe(resumen_ej7.rename(columns={"ronda_es": "Ronda", "partidos": "Partidos", "media": "Media",
                                              "mediana": "Mediana", "maximo": "Máximo"}), hide_index=True)
+
+
+    # EJERCICIO 8. Índice de Intervención Arbitral
+    st.subheader("8. Índice de Intervención Arbitral")
+
+    # Puntos de cada tipo de evento. Los goles de la tanda de penaltis no cuentan: no son goles del partido.
+    puntos_evento = {"Yellow Card": 1, "Red Card": 3, "VAR Review": 1, "Goal": 0.2}
+    ev_ej8 = eventos[eventos["tipo_evento"].isin(list(puntos_evento.keys()))].copy()
+    ev_ej8["puntos"] = ev_ej8["tipo_evento"].map(puntos_evento)
+    indice_partido = ev_ej8.groupby("index_partido")["puntos"].sum()
+
+    # Índice de cada partido (0 si no hubo ningún evento que puntúe)
+    partidos_ej8 = partidos.reset_index()[["index_partido", "partido", "ronda_es", "seleccion_local",
+                                           "seleccion_visitante", "arbitro_partido"]].copy()
+    partidos_ej8["indice"] = partidos_ej8["index_partido"].map(indice_partido).fillna(0).round(1)
+    # Un partido no tiene árbitro registrado: no se puede atribuir a nadie y se excluye
+    partidos_ej8 = partidos_ej8[partidos_ej8["arbitro_partido"].notna()]
+
+    col1_ej8, col2_ej8 = st.columns(2)
+    filtro_ronda_ej8 = col1_ej8.multiselect("Ronda", orden_rondas, default=orden_rondas, key="ej8_ronda")
+    filtro_sel_ej8 = col2_ej8.selectbox("Selección", ["Todas"] + selecciones, key="ej8_seleccion")
+
+    vista_ej8 = partidos_ej8[partidos_ej8["ronda_es"].isin(filtro_ronda_ej8)]
+    if filtro_sel_ej8 != "Todas":
+        vista_ej8 = vista_ej8[(vista_ej8["seleccion_local"] == filtro_sel_ej8)
+                              | (vista_ej8["seleccion_visitante"] == filtro_sel_ej8)]
+
+    if vista_ej8.empty:
+        st.info("No hay partidos con estos filtros.")
+    else:
+        # Media del índice de cada árbitro en los partidos filtrados
+        medias_ej8 = vista_ej8.groupby("arbitro_partido", as_index=False).agg(
+            indice=("indice", "mean"), partidos=("indice", "count")
+        )
+        medias_ej8["indice"] = medias_ej8["indice"].round(2)
+        medias_ej8["partido"] = "Media de " + medias_ej8["partidos"].astype(str) + " partido(s)"
+        medias_ej8["marca"] = "Media del árbitro"
+
+        puntos_ej8 = vista_ej8[["arbitro_partido", "indice", "partido"]].copy()
+        puntos_ej8["marca"] = "Partido arbitrado"
+
+        # Una sola tabla con los partidos y las medias para dibujarlos en el mismo gráfico
+        grafico_ej8 = pd.concat([puntos_ej8, medias_ej8[["arbitro_partido", "indice", "partido", "marca"]]])
+
+        # Árbitros ordenados por su media: el más intervencionista arriba
+        orden_arbitros = list(medias_ej8.sort_values("indice")["arbitro_partido"])
+
+        fig_ej8 = px.scatter(
+            grafico_ej8, x="indice", y="arbitro_partido", color="marca", symbol="marca",
+            color_discrete_map={"Partido arbitrado": "#a8b2bd", "Media del árbitro": "#e63946"},
+            symbol_map={"Partido arbitrado": "circle", "Media del árbitro": "diamond"},
+            hover_name="partido",
+            labels={"indice": "Índice de Intervención Arbitral", "arbitro_partido": "", "marca": "",
+                    "partido": "Partido"}
+        )
+        fig_ej8.update_traces(marker_size=10)
+        fig_ej8.update_yaxes(categoryorder="array", categoryarray=orden_arbitros)
+        fig_ej8.update_layout(template="plotly_white", height=max(400, 22 * len(orden_arbitros)),
+                              legend_title_text="", title="Índice de Intervención Arbitral por árbitro")
+        st.plotly_chart(fig_ej8, width="stretch", key="ej8_arbitros")
+        st.caption("Índice por partido: amarilla = 1, roja = 3, revisión VAR = 1, gol = 0,2. "
+                   "Los puntos grises son los partidos de cada árbitro y el rombo rojo su media.")
+
+    # Para cada selección: el árbitro más severo y el menos severo de los que le han pitado
+    # (se usan todos los partidos, sin los filtros anteriores)
+    por_seleccion = pd.concat([
+        partidos_ej8.rename(columns={"seleccion_local": "seleccion"})[["seleccion", "arbitro_partido", "indice", "partido"]],
+        partidos_ej8.rename(columns={"seleccion_visitante": "seleccion"})[["seleccion", "arbitro_partido", "indice", "partido"]]
+    ])
+    arbitro_seleccion = por_seleccion.groupby(["seleccion", "arbitro_partido"], as_index=False).agg(
+        indice=("indice", "mean"), partidos=("indice", "count")
+    )
+    # Si dos árbitros empatan, se queda el primero por orden alfabético
+    mas_severo = arbitro_seleccion.sort_values(["indice", "arbitro_partido"], ascending=[False, True])
+    mas_severo = mas_severo.drop_duplicates(subset="seleccion", keep="first")
+    menos_severo = arbitro_seleccion.sort_values(["indice", "arbitro_partido"], ascending=[True, True])
+    menos_severo = menos_severo.drop_duplicates(subset="seleccion", keep="first")
+
+    severidad_ej8 = mas_severo[["seleccion", "arbitro_partido", "indice"]].rename(columns={
+        "arbitro_partido": "Árbitro más severo", "indice": "Índice (más severo)"}).merge(
+        menos_severo[["seleccion", "arbitro_partido", "indice"]].rename(columns={
+            "arbitro_partido": "Árbitro menos severo", "indice": "Índice (menos severo)"}),
+        on="seleccion", how="left"
+    ).rename(columns={"seleccion": "Selección"}).sort_values("Selección")
+
+    st.caption("Árbitro más y menos severo para cada selección (todas las rondas)")
+    if filtro_sel_ej8 != "Todas":
+        st.dataframe(severidad_ej8[severidad_ej8["Selección"] == filtro_sel_ej8], hide_index=True)
+    else:
+        st.dataframe(severidad_ej8, hide_index=True)
+
+    # Coincidencias: árbitros que son los más (o menos) severos para varias selecciones
+    repetidos_mas = severidad_ej8["Árbitro más severo"].value_counts()
+    repetidos_mas = repetidos_mas[repetidos_mas > 1]
+    repetidos_menos = severidad_ej8["Árbitro menos severo"].value_counts()
+    repetidos_menos = repetidos_menos[repetidos_menos > 1]
+
+    texto_mas = ", ".join([arbitro + " (" + str(n) + ")" for arbitro, n in repetidos_mas.items()])
+    texto_menos = ", ".join([arbitro + " (" + str(n) + ")" for arbitro, n in repetidos_menos.items()])
+    st.caption("Coincidencias. Árbitros que son los más severos para varias selecciones: " + texto_mas
+               + ". Árbitros que son los menos severos para varias selecciones: " + texto_menos + ".")
+
