@@ -307,7 +307,8 @@ with tab_analisis2:
             st.caption(str(vista_ej4.shape[0]) + " jugadores · correlación de Pearson: "
                        + str(round(pearson_ej4, 2)) + " · correlación de Spearman: " + str(round(spearman_ej4, 2))
                        + " · eje horizontal en escala logarítmica")
-            
+
+                       
 # EJERCICIO 5. Métricas por minuto y top 15 de jugadores
 st.subheader("5. Top 15 por métrica de rendimiento")
 
@@ -388,3 +389,72 @@ else:
     st.caption("Junto a cada barra aparece su posición en el ranking de valor de mercado de los "
                 + str(jugadores.shape[0]) + " jugadores del Mundial. " + str(n_top100)
                 + " de estos 15 jugadores están entre los 100 más valiosos.")
+
+
+
+# EJERCICIO 6. Minutos, calificación y valor de mercado (gráfico de burbujas)
+st.subheader("6. Minutos jugados, calificación y valor de mercado")
+
+base_ej6 = jugadores[(jugadores["minutos_jugados"] > 0) & jugadores["calificacion_media"].notna()].reset_index()
+base_ej6["marcador"] = "No ha marcado"
+base_ej6.loc[base_ej6["goles"] > 0, "marcador"] = "Ha marcado"
+
+col1_ej6, col2_ej6 = st.columns(2)
+filtro_sel_ej6 = col1_ej6.multiselect("Selección (vacío = todas)", selecciones, key="ej6_seleccion")
+filtro_pos_ej6 = col2_ej6.multiselect("Posición", orden_posiciones, default=orden_posiciones, key="ej6_posicion")
+
+vista_ej6 = base_ej6[base_ej6["posicion_es"].isin(filtro_pos_ej6)]
+if filtro_sel_ej6:
+    vista_ej6 = vista_ej6[vista_ej6["seleccion_nacional"].isin(filtro_sel_ej6)]
+
+if vista_ej6.empty:
+    st.info("No hay jugadores con estos filtros.")
+else:
+    fig_ej6 = px.scatter(
+        vista_ej6, x="minutos_jugados", y="calificacion_media", size="valor_mercado", color="marcador",
+        color_discrete_map={"Ha marcado": "#e63946", "No ha marcado": "#a8b2bd"},
+        category_orders={"marcador": ["Ha marcado", "No ha marcado"]},
+        hover_name="nombre_jugador",
+        hover_data={"seleccion_nacional": True, "posicion_es": True, "goles": True,
+                    "valor_mercado": ":.1f", "marcador": False},
+        labels={"minutos_jugados": "Minutos jugados", "calificacion_media": "Calificación media",
+                "valor_mercado": "Valor (M€)", "marcador": "", "seleccion_nacional": "Selección",
+                "posicion_es": "Posición", "goles": "Goles"},
+        size_max=40, opacity=0.7
+    )
+    fig_ej6.update_layout(template="plotly_white", legend_title_text="",
+                            title="Minutos, calificación y valor de mercado (tamaño de la burbuja = valor)")
+    st.plotly_chart(fig_ej6, width="stretch", key="ej6_burbujas")
+    st.caption("Cada burbuja es un jugador: su tamaño es el valor de mercado y en rojo están los que han marcado.")
+
+    # Sobre e infrarrendimiento: comparamos la nota con el valor de mercado entre jugadores con al menos 180 minutos (con menos minutos la nota depende de muy pocas actuaciones).
+    #   - Sobrerrendimiento: nota en el 10 % más alto y valor en la mitad más baja
+    #   - Infrarrendimiento: valor en el 10 % más alto y nota en el 25 % más bajo
+    fiables_ej6 = vista_ej6[vista_ej6["minutos_jugados"] >= 180]
+    if fiables_ej6.shape[0] >= 10:
+        nota_alta = fiables_ej6["calificacion_media"].quantile(0.90)
+        nota_baja = fiables_ej6["calificacion_media"].quantile(0.25)
+        valor_alto = fiables_ej6["valor_mercado"].quantile(0.90)
+        valor_bajo = fiables_ej6["valor_mercado"].quantile(0.50)
+
+        columnas_ej6 = ["nombre_jugador", "seleccion_nacional", "posicion_es", "minutos_jugados",
+                        "calificacion_media", "valor_mercado", "goles"]
+        nombres_ej6 = {"nombre_jugador": "Jugador", "seleccion_nacional": "Selección", "posicion_es": "Posición",
+                        "minutos_jugados": "Minutos", "calificacion_media": "Calificación",
+                        "valor_mercado": "Valor (M€)", "goles": "Goles"}
+
+        sobre_ej6 = fiables_ej6[(fiables_ej6["calificacion_media"] >= nota_alta)
+                                & (fiables_ej6["valor_mercado"] <= valor_bajo)]
+        infra_ej6 = fiables_ej6[(fiables_ej6["valor_mercado"] >= valor_alto)
+                                & (fiables_ej6["calificacion_media"] <= nota_baja)]
+
+        col3_ej6, col4_ej6 = st.columns(2)
+        col3_ej6.caption("**Sobrerrendimiento**: nota ≥ " + str(round(nota_alta, 2))
+                            + " y valor ≤ " + str(round(valor_bajo, 1)) + " M€")
+        col3_ej6.dataframe(sobre_ej6.sort_values("calificacion_media", ascending=False)[columnas_ej6]
+                            .rename(columns=nombres_ej6), hide_index=True)
+        col4_ej6.caption("**Infrarrendimiento**: valor ≥ " + str(round(valor_alto, 1))
+                            + " M€ y nota ≤ " + str(round(nota_baja, 2)))
+        col4_ej6.dataframe(infra_ej6.sort_values("valor_mercado", ascending=False)[columnas_ej6]
+                            .rename(columns=nombres_ej6), hide_index=True)
+
