@@ -12,7 +12,6 @@ import plotly.express as px
 import streamlit as st
 
 # APARTADO 2. CONSULTA A LA API DE FOOTBALL-DATA
-
 descargar_mundial = False
 
 if descargar_mundial:
@@ -253,3 +252,116 @@ st.write(
     "que exista una relación causal entre la fecha de nacimiento "
     "y el éxito deportivo."
 )
+
+
+# APARTADO 4. ANALISIS DE LAS CINCO GRANDES LIGAS
+
+# 4.1. Adquisición de datos mediante la API
+
+ligas = {
+    "PD": "LaLiga",
+    "PL": "Premier League",
+    "BL1": "Bundesliga",
+    "SA": "Serie A",
+    "FL1": "Ligue 1"
+}
+
+descargar_ligas = False
+
+if descargar_ligas:
+
+    URL = "https://api.football-data.org/v4"
+
+    headers = {
+        "Accept": "application/json",
+        "X-Auth-Token": os.environ["FOOTBALL_DATA_TOKEN"]
+    }
+
+    params = {"season": 2025}
+
+    for codigo in ligas:
+
+        print("\nDescargando:", ligas[codigo])
+
+        r = requests.get(
+            URL + "/competitions/" + codigo + "/teams",
+            params=params,
+            headers=headers,
+            timeout=10
+        )
+
+        print("Código de estado:", r.status_code)
+
+        r.raise_for_status()
+
+        if "application/json" in r.headers["Content-Type"]:
+
+            datos = r.json()
+
+            print("Número de equipos:", len(datos["teams"]))
+
+            if "season" in datos:
+                print("Temporada:", datos["season"])
+
+            # Guardamos los clubes de cada liga.
+            clubes_liga = pd.json_normalize(datos["teams"])
+
+            clubes_liga = clubes_liga[["id", "name"]].copy()
+
+            clubes_liga.columns = ["id_club", "club_jugador"]
+
+            clubes_liga["liga"] = ligas[codigo]
+
+            clubes_liga.to_excel(
+                "clubes_" + codigo + ".xlsx",
+                index=False
+            )
+
+            # Comprobamos qué equipos contienen plantillas.
+            equipos_con_plantilla = []
+
+            for equipo in datos["teams"]:
+
+                if "squad" in equipo and equipo["squad"]:
+
+                    equipos_con_plantilla.append(equipo)
+
+            print("Equipos con plantilla:",
+                  len(equipos_con_plantilla))
+
+            # Si la API no devuelve jugadores, detenemos
+            # las consultas para no desperdiciar peticiones.
+            if len(equipos_con_plantilla) == 0:
+
+                print("No se han obtenido plantillas")
+                break
+
+            # Transformamos el JSON en un DataFrame.
+            jugadores_liga = pd.json_normalize(
+                equipos_con_plantilla,
+                record_path="squad",
+                meta=["id", "name"],
+                meta_prefix="club_"
+            )
+
+            jugadores_liga = jugadores_liga.rename(columns={
+                "id": "id_jugador",
+                "name": "nombre_jugador",
+                "dateOfBirth": "fecha_nacimiento",
+                "club_id": "id_club",
+                "club_name": "club_jugador"
+            })
+
+            jugadores_liga["liga"] = ligas[codigo]
+
+            print(jugadores_liga.head())
+            print("Dimensiones:", jugadores_liga.shape)
+
+            # Guardamos los resultados para evitar
+            # realizar nuevamente las mismas peticiones.
+            jugadores_liga.to_excel(
+                "jugadores_" + codigo + ".xlsx",
+                index=False
+            )
+
+            time.sleep(0.5)
