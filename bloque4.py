@@ -365,3 +365,66 @@ if descargar_ligas:
             )
 
             time.sleep(0.5)
+
+
+# 4.2. TRATAMIENTO Y COMBINACION DE LOS DATOS
+
+# Unimos los DataFrames de jugadores de las cinco grandes ligas.
+
+jugadores_ligas = pd.concat([
+    pd.read_excel("jugadores_PD.xlsx"),
+    pd.read_excel("jugadores_PL.xlsx"),
+    pd.read_excel("jugadores_BL1.xlsx"),
+    pd.read_excel("jugadores_SA.xlsx"),
+    pd.read_excel("jugadores_FL1.xlsx")
+], ignore_index=True)
+
+# Comprobamos las dimensiones y los identificadores duplicados.
+
+print("Dimensiones:", jugadores_ligas.shape)
+
+print("Identificadores duplicados:",
+      jugadores_ligas["id_jugador"].duplicated().sum())
+
+# Cruzamos los jugadores del Mundial con los jugadores
+# de las cinco grandes ligas mediante su identificador.
+
+jugadores_mundial_ligas = jugadores.merge(
+    jugadores_ligas[["id_jugador", "club_jugador", "liga"]],
+    on="id_jugador",
+    how="left"
+)
+
+# Clasificamos a los jugadores que no aparecen en las
+# plantillas descargadas dentro de la categoría Otras ligas.
+
+jugadores_mundial_ligas["liga"] = jugadores_mundial_ligas["liga"].fillna("Otras ligas")
+
+# Comprobamos la distribución de los jugadores.
+
+print("Distribución de jugadores por liga:")
+print(jugadores_mundial_ligas["liga"].value_counts())
+
+# Comprobamos que no hemos perdido ni duplicado jugadores.
+
+print("Jugadores antes del merge:", jugadores.shape[0])
+print("Jugadores después del merge:", jugadores_mundial_ligas.shape[0])
+
+# Calculamos el número de jugadores de las cinco grandes ligas.
+
+jugadores_grandes_ligas = jugadores_mundial_ligas[
+    jugadores_mundial_ligas["liga"] != "Otras ligas"
+]
+
+total_grandes_ligas = jugadores_grandes_ligas.shape[0]
+
+total_mundial = jugadores_mundial_ligas.shape[0]
+
+porcentaje_grandes_ligas = round(
+    total_grandes_ligas / total_mundial * 100, 2
+)
+
+print("Jugadores de las cinco grandes ligas:", total_grandes_ligas)
+
+print("Porcentaje de jugadores de las cinco grandes ligas:",
+      porcentaje_grandes_ligas, "%")
