@@ -428,3 +428,202 @@ print("Jugadores de las cinco grandes ligas:", total_grandes_ligas)
 
 print("Porcentaje de jugadores de las cinco grandes ligas:",
       porcentaje_grandes_ligas, "%")
+
+
+
+
+# 4.3. VISUALIZACION DE LOS RESULTADOS
+
+st.header("4. Representación de las cinco grandes ligas")
+
+# Establecemos un color para cada liga.
+
+colores_ligas = {
+    "Premier League": "#77398C",
+    "Bundesliga": "#D62828",
+    "LaLiga": "#F4A261",
+    "Ligue 1": "#457B9D",
+    "Serie A": "#2A9D8F",
+    "Otras ligas": "#B0B0B0"
+}
+
+# GRAFICO 1. Numero de jugadores por liga
+
+distribucion_ligas = jugadores_grandes_ligas["liga"].value_counts()
+distribucion_ligas = distribucion_ligas.reset_index()
+distribucion_ligas.columns = ["liga", "numero_jugadores"]
+
+fig_ligas = px.bar(
+    distribucion_ligas,
+    x="liga",
+    y="numero_jugadores",
+    color="liga",
+    color_discrete_map=colores_ligas,
+    text_auto=True,
+    labels={
+        "liga": "Liga",
+        "numero_jugadores": "Número de jugadores"
+    },
+    title="Representación de las cinco grandes ligas en el Mundial"
+)
+
+fig_ligas.update_layout(
+    template="plotly_white",
+    showlegend=False
+)
+
+st.plotly_chart(fig_ligas)
+
+
+# GRAFICO 2. Grandes ligas frente al resto
+
+distribucion_general = pd.DataFrame({
+    "categoria": ["Cinco grandes ligas", "Otras ligas"],
+    "numero_jugadores": [
+        total_grandes_ligas,
+        total_mundial - total_grandes_ligas
+    ]
+})
+
+fig_general = px.pie(
+    distribucion_general,
+    names="categoria",
+    values="numero_jugadores",
+    color="categoria",
+    color_discrete_map={
+        "Cinco grandes ligas": "#457B9D",
+        "Otras ligas": "#B0B0B0"
+    },
+    hole=0.4,
+    title="Grandes ligas frente al resto de ligas"
+)
+
+fig_general.update_traces(textinfo="percent+value")
+
+fig_general.update_layout(template="plotly_white")
+
+st.plotly_chart(fig_general)
+
+
+# GRAFICO 3. Distribucion de jugadores por seleccion
+
+distribucion_selecciones = jugadores_mundial_ligas.groupby(
+    ["seleccion_nacional", "liga"]
+)["id_jugador"].count().reset_index()
+
+distribucion_selecciones.columns = [
+    "seleccion_nacional",
+    "liga",
+    "numero_jugadores"
+]
+
+# Creamos un selector para escoger una selección
+# o visualizar todas simultáneamente.
+
+selecciones = ["Todas"] + sorted(
+    jugadores_mundial_ligas["seleccion_nacional"].unique()
+)
+
+seleccion_elegida = st.selectbox(
+    "Escoge una selección nacional",
+    selecciones
+)
+
+if seleccion_elegida == "Todas":
+
+    datos_grafico = distribucion_selecciones
+
+    altura = 1100
+
+else:
+
+    datos_grafico = distribucion_selecciones[
+        distribucion_selecciones["seleccion_nacional"] == seleccion_elegida
+    ]
+
+    altura = 350
+
+fig_selecciones = px.bar(
+    datos_grafico,
+    x="numero_jugadores",
+    y="seleccion_nacional",
+    color="liga",
+    color_discrete_map=colores_ligas,
+    orientation="h",
+    barmode="stack",
+    labels={
+        "numero_jugadores": "Número de jugadores",
+        "seleccion_nacional": "Selección",
+        "liga": "Liga"
+    },
+    title="Distribución de jugadores por selección nacional"
+)
+
+fig_selecciones.update_layout(
+    template="plotly_white",
+    height=altura
+)
+
+st.plotly_chart(fig_selecciones)
+
+
+# GRAFICO 4. Comparacion historica entre Mundiales
+
+# Utilizamos los datos históricos proporcionados
+# por el enunciado de la práctica.
+
+mundiales = pd.DataFrame({
+    "mundial": ["2018", "2022", "2026"],
+    "jugadores_totales": [736, 831, total_mundial],
+    "grandes_ligas": [385, 417, total_grandes_ligas]
+})
+
+mundiales["porcentaje"] = (
+    mundiales["grandes_ligas"] /
+    mundiales["jugadores_totales"] * 100
+).round(2)
+
+fig_historico = px.bar(
+    mundiales,
+    x="mundial",
+    y="porcentaje",
+    text_auto=".2f",
+    hover_data=["jugadores_totales", "grandes_ligas"],
+    labels={
+        "mundial": "Edición del Mundial",
+        "porcentaje": "Jugadores de las grandes ligas (%)",
+        "jugadores_totales": "Jugadores totales",
+        "grandes_ligas": "Jugadores de las grandes ligas"
+    },
+    title="Evolución de la representación de las grandes ligas"
+)
+
+fig_historico.update_layout(template="plotly_white")
+
+st.plotly_chart(fig_historico)
+
+
+# 4.4. CONCLUSIONES
+
+st.subheader("Conclusiones")
+
+st.write(
+    "La Premier League es la liga con mayor representación "
+    "en el Mundial 2026, seguida de la Bundesliga, LaLiga, "
+    "Ligue 1 y Serie A."
+)
+
+st.write(
+    "Aunque el número absoluto de jugadores de las cinco "
+    "grandes ligas ha aumentado respecto a los Mundiales "
+    "anteriores, su representación porcentual ha disminuido."
+)
+
+st.write(
+    "Esta disminución es compatible con una mayor diversidad "
+    "de ligas de procedencia tras la ampliación del Mundial "
+    "a 48 selecciones, aunque no permite demostrar que la "
+    "ampliación sea la única causa."
+)
+
+
