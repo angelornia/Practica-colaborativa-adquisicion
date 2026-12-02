@@ -1,8 +1,6 @@
-import os
 
-headers = {"X-Auth-Token": os.environ["FOOTBALL_DATA_TOKEN"]}
-# PROYECTO COLABORATIVO - BLOQUE 4
-# ALUMNO A - Apartados 2, 3 y 4
+#headers = {"X-Auth-Token": os.environ["FOOTBALL_DATA_TOKEN"]}
+#Aquí iría el token pero por temas de privacidad hemos preferido definirlo en nuestro propio enterno
 
 import requests
 import re
