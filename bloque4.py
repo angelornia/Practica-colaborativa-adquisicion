@@ -1,8 +1,8 @@
-import os
 
-headers = {"X-Auth-Token": os.environ["FOOTBALL_DATA_TOKEN"]}
-# PROYECTO COLABORATIVO - BLOQUE 4
-# ALUMNO A - Apartados 2, 3 y 4
+#import os
+#headers = {"X-Auth-Token": os.environ["FOOTBALL_DATA_TOKEN"]}
+# Aquí iría el token pero por terminos de privacidad se deja índicado como sería
+
 
 import requests
 import pandas as pd
@@ -11,7 +11,6 @@ import time
 import plotly.express as px
 import streamlit as st
 
-# APARTADO 2. CONSULTA A LA API DE FOOTBALL-DATA
 descargar_mundial = False
 
 if descargar_mundial:
