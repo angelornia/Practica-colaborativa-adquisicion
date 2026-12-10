@@ -1,10 +1,9 @@
 
-#import os
 #headers = {"X-Auth-Token": os.environ["FOOTBALL_DATA_TOKEN"]}
-# Aquí iría el token pero por terminos de privacidad se deja índicado como sería
-
+#Aquí iría el token pero por temas de privacidad hemos preferido definirlo en nuestro propio enterno
 
 import requests
+import re
 import pandas as pd
 import os
 import time
@@ -630,4 +629,231 @@ st.write(
     "ampliación sea la única causa."
 )
 
+# ALUMNO B - Apartados 5, 6 y 7
 
+# APARTADO 5. ANÁLISIS DE LA DOCUMENTACIÓN DE LA API DE OPENSTREETMAP
+
+URL_NOMINATIM = "https://nominatim.openstreetmap.org/search"
+
+HEADERS_OSM = {
+    "Accept": "application/json",
+    # Identificación del cliente exigida por Nominatim
+    "User-Agent": "ProyectoMundial2026-ICAI/1.0"
+}
+
+# Código de país del dataset -> código que entiende Nominatim (countrycodes)
+codigos_pais = {"MEX": "mx", "USA": "us", "CAN": "ca"}
+
+# Archivo de entrada (nombres de estadios) y de salida (con coordenadas)
+ARCHIVO_ESTADIOS = "estadiosWC26.xlsx"
+ARCHIVO_ESTADIOS_GEO = "estadiosWC26_geo.xlsx"
+
+
+# APARTADO 6. SCRIPT DE GEOLOCALIZACIÓN DE ESTADIOS
+
+# 6.1. Fichero Excel de partida con los nombres de los estadios
+
+partidos_ap6 = pd.read_excel("partidosWC26.xlsx", index_col=0)
+
+# Si todavía no existe, lo creamos a partir de los partidos del Bloque 1:
+# un registro por estadio con su ciudad y su país.
+if not os.path.exists(ARCHIVO_ESTADIOS):
+
+    estadios_ap6 = partidos_ap6[["estadio", "ciudad_partido", "pais_partido"]].drop_duplicates()
+    estadios_ap6 = estadios_ap6.rename(columns={"ciudad_partido": "ciudad", "pais_partido": "pais"})
+    estadios_ap6 = estadios_ap6.sort_values("estadio")
+    estadios_ap6.to_excel(ARCHIVO_ESTADIOS, index=False)
+
+
+# 6.2. Funciones de consulta a la API
+
+def extraer_nombre_real(estadio):
+    """
+    Los estadios del Mundial tienen un nombre FIFA y, entre paréntesis, su
+    nombre real: "Mexico City Stadium (Estadio Azteca)". OpenStreetMap solo
+    conoce el nombre real, así que lo extraemos con una expresión regular.
+    Si no hay paréntesis, se devuelve el nombre tal cual.
+    """
+    m = re.search(r"\((.+)\)", estadio)
+    if m:
+        return m.group(1).strip()
+    return estadio.strip()
+
+
+def consultar_nominatim(texto, pais=None):
+    """
+    Hace una petición a Nominatim y devuelve el primer resultado (diccionario)
+    o None si no encuentra nada o si la petición falla.
+    """
+    params = {"q": texto, "format": "jsonv2", "limit": 1}
+    if pais in codigos_pais:
+        params["countrycodes"] = codigos_pais[pais]
+
+    try:
+        r = requests.get(URL_NOMINATIM, params=params, headers=HEADERS_OSM, timeout=10)
+        r.raise_for_status()
+    except requests.exceptions.RequestException as e:
+        print("Fallo en la consulta de", texto, ":", e)
+        return None
+
+    # Comprobamos que la respuesta es JSON antes de interpretarla
+    if "application/json" not in r.headers["Content-Type"]:
+        print("Respuesta inesperada para", texto, ":", r.headers["Content-Type"])
+        return None
+
+    resultados = r.json()
+    if len(resultados) == 0:
+        return None
+    return resultados[0]
+
+
+def geolocalizar_estadios(archivo_entrada, archivo_salida):
+    """
+    Lee un Excel con una columna "estadio" (y, opcionalmente, "ciudad" y "pais"),
+    consulta la latitud y longitud de cada estadio en OpenStreetMap y guarda el
+    resultado en otro Excel. Sirve para cualquier lista de estadios.
+
+    Para cada estadio se prueban varias búsquedas, de la más precisa a la menos:
+      1. nombre real + ciudad   (p. ej. "Estadio Azteca, Mexico City")
+      2. nombre real            (p. ej. "Estadio Azteca")
+      3. nombre completo        (p. ej. "Mexico City Stadium (Estadio Azteca)")
+      4. solo la ciudad         (ubicación aproximada, se indica en "precision")
+    """
+    estadios = pd.read_excel(archivo_entrada)
+    filas = []
+
+    for i in range(estadios.shape[0]):
+
+        estadio = estadios["estadio"].iloc[i]
+        ciudad = estadios["ciudad"].iloc[i] if "ciudad" in estadios.columns else ""
+        pais = estadios["pais"].iloc[i] if "pais" in estadios.columns else None
+        nombre_real = extraer_nombre_real(estadio)
+
+        busquedas = [
+            (nombre_real + ", " + ciudad, "estadio"),
+            (nombre_real, "estadio"),
+            (estadio, "estadio"),
+            (ciudad, "ciudad")
+        ]
+
+        resultado = None
+        precision = None
+        for texto, nivel in busquedas:
+            if texto.strip(", ") == "":
+                continue
+            resultado = consultar_nominatim(texto, pais)
+            time.sleep(1)  # política de Nominatim: máximo 1 petición por segundo
+            if resultado is not None:
+                precision = nivel
+                break
+
+        if resultado is None:
+            print("No encontrado:", estadio)
+            filas.append({"estadio": estadio, "ciudad": ciudad, "pais": pais,
+                          "latitud": None, "longitud": None,
+                          "nombre_osm": None, "precision": "no encontrado"})
+        else:
+            print("Encontrado:", estadio, "->", resultado["display_name"])
+            filas.append({"estadio": estadio, "ciudad": ciudad, "pais": pais,
+                          "latitud": float(resultado["lat"]),
+                          "longitud": float(resultado["lon"]),
+                          "nombre_osm": resultado["display_name"],
+                          "precision": precision})
+
+    estadios_geo = pd.DataFrame(filas)
+    estadios_geo.to_excel(archivo_salida, index=False)
+    return estadios_geo
+
+
+# 6.3. Ejecución: solo se consulta la API si aún no tenemos las coordenadas.
+# Así, al mover los selectores de Streamlit (que vuelve a ejecutar todo el
+# archivo), no se repiten las peticiones a OpenStreetMap.
+
+if not os.path.exists(ARCHIVO_ESTADIOS_GEO):
+    estadios_geo = geolocalizar_estadios(ARCHIVO_ESTADIOS, ARCHIVO_ESTADIOS_GEO)
+else:
+    estadios_geo = pd.read_excel(ARCHIVO_ESTADIOS_GEO)
+
+# Comprobación: cuántos estadios se han podido geolocalizar
+print("Estadios geolocalizados:", estadios_geo["latitud"].notna().sum(), "de", estadios_geo.shape[0])
+
+# APARTADO 7. DASHBOARD: MAPA DE ESTADIOS
+
+st.header("7. Estadios del Mundial 2026")
+
+nombres_ronda_ap7 = {
+    "Group Stage": "Fase de grupos",
+    "Round of 32": "Dieciseisavos",
+    "Round of 16": "Octavos",
+    "Quarter-finals": "Cuartos",
+    "Semi-finals": "Semifinales",
+    "Third-place match": "Tercer puesto",
+    "Final": "Final"
+}
+
+partidos_ap7 = partidos_ap6.copy()
+partidos_ap7["ronda_es"] = partidos_ap7["ronda"].replace(nombres_ronda_ap7)
+# Goles del partido (sin contar la tanda de penaltis)
+partidos_ap7["goles"] = partidos_ap7["marcador_local"] + partidos_ap7["marcador_visitante"]
+
+# Rondas en orden cronológico (por la fecha de su primer partido)
+orden_rondas_ap7 = list(
+    partidos_ap7.groupby("ronda_es")["fecha_partido"].min().sort_values().index
+)
+
+ronda_ap7 = st.selectbox("Ronda", ["Todas las rondas"] + orden_rondas_ap7, key="ap7_ronda")
+
+if ronda_ap7 != "Todas las rondas":
+    partidos_ap7 = partidos_ap7[partidos_ap7["ronda_es"] == ronda_ap7]
+
+# Partidos y goles por estadio en la ronda elegida
+resumen_ap7 = partidos_ap7.groupby("estadio", as_index=False).agg(
+    partidos=("goles", "count"),
+    goles=("goles", "sum")
+)
+resumen_ap7["goles_por_partido"] = (resumen_ap7["goles"] / resumen_ap7["partidos"]).round(2)
+
+# Añadimos las coordenadas obtenidas en el apartado 6
+mapa_ap7 = resumen_ap7.merge(estadios_geo, on="estadio", how="left")
+sin_coordenadas = mapa_ap7["latitud"].isna().sum()
+mapa_ap7 = mapa_ap7[mapa_ap7["latitud"].notna()]
+
+fig_ap7 = px.scatter_geo(
+    mapa_ap7,
+    lat="latitud",
+    lon="longitud",
+    size="partidos",        # tamaño de la burbuja = número de partidos
+    color="goles",          # color de la burbuja = goles marcados
+    color_continuous_scale="YlOrRd",
+    hover_name="estadio",
+    hover_data={"ciudad": True, "partidos": True, "goles": True, "goles_por_partido": True,
+                "latitud": False, "longitud": False},
+    labels={"partidos": "Partidos", "goles": "Goles", "ciudad": "Ciudad",
+            "goles_por_partido": "Goles por partido"},
+    size_max=35,
+    scope="north america",
+    title="Partidos y goles por estadio · " + ronda_ap7
+)
+fig_ap7.update_geos(
+    showcountries=True, countrycolor="#9aa5b1",
+    showsubunits=True, subunitcolor="#d0d6dc",   # fronteras de estados y provincias
+    showland=True, landcolor="#f4f1ea",
+    showlakes=True, lakecolor="#dceefb",
+    lataxis_range=[12, 58], lonaxis_range=[-128, -62]
+)
+fig_ap7.update_layout(template="plotly_white", height=650, margin={"l": 0, "r": 0, "t": 50, "b": 0},
+                      coloraxis_colorbar_title_text="Goles")
+
+st.plotly_chart(fig_ap7, key="ap7_mapa")
+
+st.caption("Cada burbuja es un estadio: su tamaño indica los partidos jugados y su color los goles marcados "
+           "en la ronda seleccionada (sin contar tandas de penaltis). Coordenadas obtenidas de OpenStreetMap.")
+if sin_coordenadas > 0:
+    st.caption(str(sin_coordenadas) + " estadio(s) no se muestran porque no se pudieron geolocalizar.")
+
+st.dataframe(
+    mapa_ap7.sort_values("partidos", ascending=False)[["estadio", "ciudad", "partidos", "goles", "goles_por_partido"]]
+    .rename(columns={"estadio": "Estadio", "ciudad": "Ciudad", "partidos": "Partidos", "goles": "Goles",
+                     "goles_por_partido": "Goles por partido"}),
+    hide_index=True
+)
