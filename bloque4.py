@@ -67,12 +67,7 @@ else:
 print(jugadores_api.head())
 print(jugadores_api.shape)
 
-# APARTADO 3. DISTRIBUCION DE FECHAS DE NACIMIENTO
 
-jugadores = pd.read_excel("jugadoresWC2026.xlsx")
-
-print(jugadores.head())
-print(jugadores.shape)
 
 # APARTADO 3. DISTRIBUCION DE FECHAS DE NACIMIENTO
 
