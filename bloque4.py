@@ -650,6 +650,8 @@ ARCHIVO_ESTADIOS_GEO = "estadiosWC26_geo.xlsx"
 
 partidos_ap6 = pd.read_excel("partidosWC26.xlsx", index_col=0)
 
+partidos_ap6 = partidos_ap6.drop_duplicates()
+
 # Si todavía no existe, lo creamos a partir de los partidos del Bloque 1:
 # un registro por estadio con su ciudad y su país.
 if not os.path.exists(ARCHIVO_ESTADIOS):
