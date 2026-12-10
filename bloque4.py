@@ -237,14 +237,14 @@ st.write(
 if primer_semestre > segundo_semestre:
 
     st.write(
-        "Se observa una mayor presencia de jugadores nacidos durante "
-        "la primera mitad del año. Además, como se puede observar en la última "
-        "gráfica la cantidad de jugadores por trimestre también presenta una tendencía"
-        "descendiente. Estos resultados son compatibles con el efecto de la edad"
-        "relativa, según el cual los jugadores nacidos en los primeros"
-        " meses del año pueden presentar ciertas ventajas durante sus etapas"
-        " de formación deportiva."
-    )
+    "Se observa una mayor presencia de jugadores nacidos durante "
+    "la primera mitad del año. Como se observa en la gráfica, "
+    "la cantidad de jugadores por trimestre también presenta una "
+    "tendencia descendente. Estos resultados son compatibles con "
+    "el efecto de la edad relativa, según el cual los jugadores "
+    "nacidos en los primeros meses del año pueden presentar ciertas "
+    "ventajas durante sus etapas de formación deportiva."
+    )   
 
 st.write(
     "Sin embargo, esta distribución no permite demostrar por sí sola "
@@ -471,6 +471,8 @@ fig_ligas.update_layout(
     showlegend=False
 )
 
+fig_ligas.update_traces(offsetgroup="0")
+
 st.plotly_chart(fig_ligas)
 
 
@@ -560,8 +562,11 @@ fig_selecciones = px.bar(
 
 fig_selecciones.update_layout(
     template="plotly_white",
-    height=altura
+    height=altura,
+    barmode="stack"
 )
+
+fig_selecciones.update_traces(offsetgroup="0")
 
 st.plotly_chart(fig_selecciones)
 
